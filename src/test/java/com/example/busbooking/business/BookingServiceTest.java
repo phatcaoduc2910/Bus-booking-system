@@ -1,5 +1,6 @@
 package com.example.busbooking.business;
 
+import com.example.busbooking.support.DirectTransactionRunner;
 import com.example.busbooking.business.port.repository.BookingRepository;
 import com.example.busbooking.business.port.repository.TripRepository;
 import com.example.busbooking.business.service.BookingService;
@@ -12,10 +13,10 @@ import com.example.busbooking.domain.exception.ResourceNotFoundException;
 import com.example.busbooking.domain.model.Booking;
 import com.example.busbooking.domain.model.Trip;
 import com.example.busbooking.domain.model.VehicleSummary;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -40,8 +41,13 @@ class BookingServiceTest {
     @Mock
     private TripRepository tripRepository;
 
-    @InjectMocks
     private BookingService bookingService;
+
+    @BeforeEach
+    void setUp() {
+        bookingService = new BookingService(
+                bookingRepository, tripRepository, new DirectTransactionRunner());
+    }
 
     @Test
     void create_whenValid_shouldSaveConfirmedBookingAndDecreaseSeats() {

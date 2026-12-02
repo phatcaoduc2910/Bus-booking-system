@@ -113,6 +113,41 @@ class TripBookingIntegrationTest {
 
     @Test
     @Order(2)
+    void tripSearchPaginatesWithStableOrderingAndRejectsInvalidBounds() throws Exception {
+        Long secondId = insertTrip(LocalDateTime.of(2026, 10, 25, 8, 0), 3, "SCHEDULED");
+        Long thirdId = insertTrip(LocalDateTime.of(2026, 10, 25, 9, 0), 2, "SCHEDULED");
+        Long[] expectedIds = {tripId, secondId, thirdId};
+        for (int page = 0; page < expectedIds.length; page++) {
+            mvc.perform(get("/api/trips").param("originId", originId.toString())
+                            .param("departureDate", "2026-10-25")
+                            .param("page", Integer.toString(page)).param("size", "1"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("X-Page", Integer.toString(page)))
+                    .andExpect(header().string("X-Size", "1"))
+                    .andExpect(jsonPath("$.length()").value(1))
+                    .andExpect(jsonPath("$[0].id").value(expectedIds[page]));
+        }
+        mvc.perform(get("/api/trips").param("originId", originId.toString()).param("page", "3").param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        for (String[] bounds : new String[][]{{"-1", "20"}, {"0", "0"}, {"0", "101"}}) {
+            mvc.perform(get("/api/trips").param("page", bounds[0]).param("size", bounds[1]))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    @Order(2)
+    void prometheusRequiresAdminAndExportsMetrics() throws Exception {
+        mvc.perform(get("/actuator/prometheus")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/actuator/prometheus").header("Authorization", "Bearer " + jwt.issue(userId).value()))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/actuator/prometheus").header("Authorization", "Bearer " + jwt.issue(adminId).value()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("jvm_memory_used_bytes")));
+    }
+
+    @Test
+    @Order(2)
     void tripSearchAndGetHandleEmptyInvalidAndMissingRequests() throws Exception {
         mvc.perform(get("/api/trips").param("originId", "not-a-number"))
                 .andExpect(status().isBadRequest())

@@ -1,5 +1,6 @@
 package com.example.busbooking.business;
 
+import com.example.busbooking.support.DirectTransactionRunner;
 import com.example.busbooking.business.command.SaveOperatorCommand;
 import com.example.busbooking.business.port.repository.OperatorRepository;
 import com.example.busbooking.business.service.OperatorService;
@@ -20,7 +21,7 @@ class OperatorServiceTest {
     @Mock OperatorRepository operators;
 
     @Test void createNormalizesFieldsAndAlwaysUsesActiveStatus() {
-        OperatorService service = new OperatorService(operators);
+        OperatorService service = new OperatorService(operators, new DirectTransactionRunner());
         when(operators.save(any())).thenAnswer(invocation -> {
             Operator value = invocation.getArgument(0);
             return new Operator(1L, value.name(), value.address(), value.phone(), value.email(),
@@ -38,7 +39,7 @@ class OperatorServiceTest {
     }
 
     @Test void createRejectsDuplicateNameOrEmail() {
-        OperatorService service = new OperatorService(operators);
+        OperatorService service = new OperatorService(operators, new DirectTransactionRunner());
         when(operators.existsByName("Operator", null)).thenReturn(true);
         assertThatThrownBy(() -> service.create(command("Operator", OperatorStatus.ACTIVE)))
                 .isInstanceOf(DuplicateOperatorException.class);
@@ -46,7 +47,7 @@ class OperatorServiceTest {
     }
 
     @Test void deactivationIsBlockedWhenOperationalDependenciesExist() {
-        OperatorService service = new OperatorService(operators);
+        OperatorService service = new OperatorService(operators, new DirectTransactionRunner());
         Operator current = current(OperatorStatus.ACTIVE);
         when(operators.findByIdForUpdate(7L)).thenReturn(Optional.of(current));
         when(operators.hasOperationalDependencies(7L)).thenReturn(true);
@@ -57,7 +58,7 @@ class OperatorServiceTest {
     }
 
     @Test void ordinaryUpdateDoesNotCheckOperationalDependencies() {
-        OperatorService service = new OperatorService(operators);
+        OperatorService service = new OperatorService(operators, new DirectTransactionRunner());
         when(operators.findByIdForUpdate(7L)).thenReturn(Optional.of(current(OperatorStatus.ACTIVE)));
         when(operators.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -69,7 +70,7 @@ class OperatorServiceTest {
     }
 
     @Test void updateRejectsMissingOperatorAndMissingStatus() {
-        OperatorService service = new OperatorService(operators);
+        OperatorService service = new OperatorService(operators, new DirectTransactionRunner());
         when(operators.findByIdForUpdate(99L)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.update(99L, command("Operator", OperatorStatus.ACTIVE)))
                 .isInstanceOf(ResourceNotFoundException.class);
@@ -80,7 +81,7 @@ class OperatorServiceTest {
     }
 
     @Test void validationRejectsInvalidContactAndOversizedQuery() {
-        OperatorService service = new OperatorService(operators);
+        OperatorService service = new OperatorService(operators, new DirectTransactionRunner());
         assertThatThrownBy(() -> service.create(new SaveOperatorCommand("Operator", "Address",
                 "+14155552671", "contact@example.com", null))).isInstanceOf(InvalidOperatorInputException.class);
         assertThatThrownBy(() -> service.create(new SaveOperatorCommand("Operator", "Address",
@@ -90,7 +91,7 @@ class OperatorServiceTest {
     }
 
     @Test void searchNormalizesBlankAndWhitespace() {
-        OperatorService service = new OperatorService(operators);
+        OperatorService service = new OperatorService(operators, new DirectTransactionRunner());
         service.search("   ", OperatorStatus.ACTIVE);
         service.search("  nhà   xe ", null);
         verify(operators).search("", OperatorStatus.ACTIVE);

@@ -56,6 +56,14 @@ Các mã HTTP thường gặp: `200` (đọc/cập nhật/hủy mềm thành cô
 
 ## 4.3. Hợp đồng và quy tắc nghiệp vụ chính
 
+### Hợp đồng tìm chuyến có phân trang (Chặng 0)
+
+`GET /api/trips` nhận các bộ lọc `originId`, `destinationId`, `departureDate` và thêm `page` (mặc định 0), `size` (mặc định 20, từ 1 đến 100). `page < 0` hoặc `size` ngoài khoảng trả `400`. Kết quả vẫn là mảng `TripResponse`, tối đa `size` phần tử, sắp xếp `departureTime ASC, id ASC`. Trang vượt dữ liệu trả mảng rỗng.
+
+Response có `X-Page`, `X-Size`. CORS cho phép thêm request header `Idempotency-Key` và expose `Retry-After`, `X-Page`, `X-Size`, `X-Has-Next`, `Idempotent-Replayed`. Việc expose hai header cuối chỉ chuẩn bị cho triển khai tiếp theo, chưa có xử lý replay hoặc tính `hasNext` trong Chặng 0.
+
+Port `TripRepository.search(originId, destinationId, departureDate, int page, int size)` trả `List<Trip>` thuần Java. Tầng `data` chuyển sang `PageRequest`/`Pageable`; không truyền kiểu Spring qua port. Xem hướng dẫn kiểm tra/bàn giao tại [6.9](06-running-guide.md#69-nền-tảng-chặng-0-và-bàn-giao-cho-nhóm).
+
 ### 4.3.1. Authentication
 
 | API | Đầu vào / ý nghĩa | Thành công |
@@ -157,7 +165,7 @@ Authorization: Bearer <token>
 
 Tạo thành công: `201 Created`, response chứa thông tin Booking (mã Booking, chuyến xe, số lượng, giá, trạng thái, thời điểm đặt). Booking đã hủy có trạng thái `CANCELLED`; các Booking hợp lệ mới được tạo có trạng thái `CONFIRMED` theo hợp đồng hiện tại.
 
-**Tính nhất quán:** `BookingService` dùng `@Transactional`; tạo Booking khóa Trip bằng `PESSIMISTIC_WRITE`, giảm ghế bằng update có điều kiện không âm rồi lưu Booking. Hủy khóa Booking rồi Trip, kiểm tra capacity, hoàn ghế rồi đổi trạng thái. Hết ghế trả `409 INSUFFICIENT_SEATS`; Trip không `SCHEDULED`, hủy lặp hoặc không thể hoàn ghế trả `400 BUSINESS_ERROR`. Không coi mọi `409` là sự cố hạ tầng.
+**Tính nhất quán:** `BookingService` mở giao dịch qua port `TransactionRunner`, được thực thi bởi adapter Spring ở tầng `data`; tạo Booking khóa Trip bằng `PESSIMISTIC_WRITE`, giảm ghế bằng update có điều kiện không âm rồi lưu Booking. Hủy khóa Booking rồi Trip, kiểm tra capacity, hoàn ghế rồi đổi trạng thái. Hết ghế trả `409 INSUFFICIENT_SEATS`; Trip không `SCHEDULED`, hủy lặp hoặc không thể hoàn ghế trả `400 BUSINESS_ERROR`. Không coi mọi `409` là sự cố hạ tầng.
 
 ### 4.3.5. Role Management
 

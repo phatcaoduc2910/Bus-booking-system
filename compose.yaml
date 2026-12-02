@@ -21,6 +21,17 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   backend:
     build:
       context: .
@@ -39,6 +50,9 @@ services:
       DB_USERNAME: busbooking_user
       DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD_required}
 
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET_required}
       EMAIL_OTP_SECRET: ${EMAIL_OTP_SECRET:?EMAIL_OTP_SECRET_required}
 
@@ -54,6 +68,8 @@ services:
 
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       mailpit:
         condition: service_started

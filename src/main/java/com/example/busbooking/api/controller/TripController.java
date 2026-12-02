@@ -31,15 +31,20 @@ public class TripController {
             @RequestParam(required = false) Long destinationId,
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
-            LocalDate departureDate) {
+            LocalDate departureDate,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
 
         List<TripResponse> responses = tripService
-                .searchTrips(originId, destinationId, departureDate)
+                .searchTrips(originId, destinationId, departureDate, page, size)
                 .stream()
                 .map(tripDtoMapper::toResponse)
                 .toList();
 
-        return ResponseEntity.ok(responses);
+        return ResponseEntity.ok()
+                .header("X-Page", Integer.toString(page))
+                .header("X-Size", Integer.toString(size))
+                .body(responses);
     }
 
     @GetMapping("/{tripId}")

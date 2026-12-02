@@ -6,41 +6,51 @@ import com.example.busbooking.domain.exception.BusinessException;
 import com.example.busbooking.domain.exception.DuplicateLocationException;
 import com.example.busbooking.domain.exception.ResourceNotFoundException;
 import com.example.busbooking.domain.model.Location;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import com.example.busbooking.business.port.TransactionRunner;
+
 import java.util.List;
 
-@Service
+
 public class LocationService {
     private final LocationRepository locations;
+    private final TransactionRunner transactions;
 
-    public LocationService(LocationRepository locations) {
-        this.locations = locations;
+    public LocationService (LocationRepository locations, TransactionRunner transactions) {
+    this.locations = locations;
+    this.transactions = transactions;
     }
 
-    @Transactional(readOnly = true)
+
     public List<Location> search(String query) {
+    return transactions.inReadOnlyTransaction(() -> {
         String normalizedQuery = normalizeQuery(query);
         return locations.search(normalizedQuery);
-    }
+    });
+}
 
-    @Transactional
     public Location create(SaveLocationCommand command) {
+    return transactions.inTransaction(() -> {
         Location location = normalize(command, null);
         requireUnique(location, null);
         return locations.save(location);
+        });
     }
 
-    @Transactional
     public Location update(Long locationId, SaveLocationCommand command) {
+    return transactions.inTransaction(() -> {
         if (locationId == null || locationId <= 0) {
-            throw new ResourceNotFoundException("Location not found with id: " + locationId);
+            throw new ResourceNotFoundException(
+                    "Location not found with id: " + locationId);
         }
+
         locations.findById(locationId)
-                .orElseThrow(() -> new ResourceNotFoundException("Location not found with id: " + locationId));
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Location not found with id: " + locationId));
+
         Location location = normalize(command, locationId);
         requireUnique(location, locationId);
         return locations.save(location);
+        });
     }
 
     private void requireUnique(Location location, Long excludedId) {

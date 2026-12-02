@@ -1,5 +1,6 @@
 package com.example.busbooking.business;
 
+import com.example.busbooking.support.DirectTransactionRunner;
 import com.example.busbooking.business.command.SaveRouteCommand;
 import com.example.busbooking.business.port.repository.LocationRepository;
 import com.example.busbooking.business.port.repository.RouteRepository;
@@ -26,7 +27,7 @@ class RouteServiceTest {
     Location destination = new Location(2L, "Destination", "Province B", "Address B");
 
     @BeforeEach void setUp() {
-        service = new RouteService(routes, locations);
+        service = new RouteService(routes, locations, new DirectTransactionRunner());
     }
 
     SaveRouteCommand command(Long originId, Long destinationId, Integer duration, RouteStatus status) {

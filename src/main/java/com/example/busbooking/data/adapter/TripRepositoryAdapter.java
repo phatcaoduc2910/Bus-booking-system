@@ -5,6 +5,7 @@ import com.example.busbooking.data.entity.TripEntity;
 import com.example.busbooking.data.mapper.TripPersistenceMapper;
 import com.example.busbooking.data.repository.SpringDataTripRepository;
 import com.example.busbooking.domain.model.Trip;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
@@ -54,14 +55,17 @@ public class TripRepositoryAdapter implements TripRepository {
     public List<Trip> search(
             Long originId,
             Long destinationId,
-            LocalDate departureDate) {
+            LocalDate departureDate,
+            int page,
+            int size) {
 
         List<TripEntity> entities =
                 springDataTripRepository.search(
                         originId,
                         destinationId,
                         departureDate == null ? null : departureDate.atStartOfDay(),
-                        departureDate == null ? null : departureDate.plusDays(1).atStartOfDay()
+                        departureDate == null ? null : departureDate.plusDays(1).atStartOfDay(),
+                        PageRequest.of(page, size)
                 );
 
         return entities.stream()

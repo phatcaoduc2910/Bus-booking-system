@@ -1,51 +1,53 @@
 package com.example.busbooking.business.service;
 
+import com.example.busbooking.business.port.TransactionRunner;
 import com.example.busbooking.business.command.SaveOperatorCommand;
 import com.example.busbooking.business.port.repository.OperatorRepository;
 import com.example.busbooking.domain.enums.OperatorStatus;
 import com.example.busbooking.domain.exception.*;
 import com.example.busbooking.domain.model.Operator;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
-@Service
 public class OperatorService {
+    private final TransactionRunner transactions;
     private final OperatorRepository operators;
 
-    public OperatorService(OperatorRepository operators) {
+    public OperatorService(OperatorRepository operators,
+                           TransactionRunner transactions) {
+        this.transactions = transactions;
         this.operators = operators;
     }
 
-    @Transactional(readOnly = true)
     public List<Operator> search(String query, OperatorStatus status) {
-        return operators.search(OperatorInputPolicy.query(query), status);
+        return transactions.inReadOnlyTransaction(() -> operators.search(OperatorInputPolicy.query(query), status));
     }
 
-    @Transactional
     public Operator create(SaveOperatorCommand command) {
-        Operator operator = normalize(command, null, OperatorStatus.ACTIVE, null);
-        requireUnique(operator, null);
-        return operators.save(operator);
+        return transactions.inTransaction(() -> {
+            Operator operator = normalize(command, null, OperatorStatus.ACTIVE, null);
+            requireUnique(operator, null);
+            return operators.save(operator);
+        });
     }
 
-    @Transactional
     public Operator update(Long operatorId, SaveOperatorCommand command) {
-        if (operatorId == null || operatorId <= 0) {
-            throw new ResourceNotFoundException("Operator not found with id: " + operatorId);
-        }
-        Operator current = operators.findByIdForUpdate(operatorId)
-                .orElseThrow(() -> new ResourceNotFoundException("Operator not found with id: " + operatorId));
-        if (command == null || command.status() == null) {
-            throw new InvalidOperatorInputException("status", "status is required");
-        }
-        Operator replacement = normalize(command, operatorId, command.status(), current.createdAt());
-        requireUnique(replacement, operatorId);
-        if (current.status() == OperatorStatus.ACTIVE && replacement.status() == OperatorStatus.INACTIVE
-                && operators.hasOperationalDependencies(operatorId)) {
-            throw new OperatorInUseException();
-        }
-        return operators.save(replacement);
+        return transactions.inTransaction(() -> {
+            if (operatorId == null || operatorId <= 0) {
+                throw new ResourceNotFoundException("Operator not found with id: " + operatorId);
+            }
+            Operator current = operators.findByIdForUpdate(operatorId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Operator not found with id: " + operatorId));
+            if (command == null || command.status() == null) {
+                throw new InvalidOperatorInputException("status", "status is required");
+            }
+            Operator replacement = normalize(command, operatorId, command.status(), current.createdAt());
+            requireUnique(replacement, operatorId);
+            if (current.status() == OperatorStatus.ACTIVE && replacement.status() == OperatorStatus.INACTIVE
+                    && operators.hasOperationalDependencies(operatorId)) {
+                throw new OperatorInUseException();
+            }
+            return operators.save(replacement);
+        });
     }
 
     private void requireUnique(Operator operator, Long excludedId) {

@@ -1,11 +1,13 @@
 package com.example.busbooking.business;
 
+import com.example.busbooking.support.DirectTransactionRunner;
 import com.example.busbooking.business.command.SaveTripCommand;
 import com.example.busbooking.business.port.repository.*;
 import com.example.busbooking.business.service.TripService;
 import com.example.busbooking.domain.enums.*;
 import com.example.busbooking.domain.exception.*;
 import com.example.busbooking.domain.model.*;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.*;
@@ -22,8 +24,13 @@ class AdminTripServiceTest {
     @Mock RouteRepository routes;
     @Mock VehicleRepository vehicles;
     @Mock BookingRepository bookings;
-    @InjectMocks TripService service;
+    TripService service;
     final LocalDateTime departure = LocalDateTime.of(2026, 11, 10, 8, 0);
+
+    @BeforeEach
+    void setUp() {
+        service = new TripService(trips, routes, vehicles, bookings, new DirectTransactionRunner());
+    }
 
     SaveTripCommand command() {
         return new SaveTripCommand(1L, 2L, departure, departure.plusHours(2), new BigDecimal("150000"));

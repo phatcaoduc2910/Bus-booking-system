@@ -1,5 +1,6 @@
 package com.example.busbooking.business;
 
+import com.example.busbooking.support.DirectTransactionRunner;
 import com.example.busbooking.business.command.SaveVehicleCommand;
 import com.example.busbooking.business.port.repository.OperatorRepository;
 import com.example.busbooking.business.port.repository.VehicleRepository;
@@ -24,7 +25,7 @@ class VehicleServiceTest {
     VehicleService service;
     LocalDateTime createdAt = LocalDateTime.of(2026, 10, 24, 10, 0);
 
-    @BeforeEach void setUp() { service = new VehicleService(vehicles, operators); }
+    @BeforeEach void setUp() { service = new VehicleService(vehicles, operators, new DirectTransactionRunner()); }
 
     Operator operator(long id, OperatorStatus status) {
         return new Operator(id, "Operator " + id, "Address", "0901234567",

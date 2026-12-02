@@ -11,10 +11,13 @@ public interface TripRepository {
 
     Trip save(Trip trip);
 
+    /** Returns at most size trips, ordered by departure time then ID; page is zero-based. */
     List<Trip> search(
             Long originId,
             Long destinationId,
-            LocalDate departureDate
+            LocalDate departureDate,
+            int page,
+            int size
     );
 
     Optional<Trip> findById(Long tripId);

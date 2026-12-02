@@ -1,13 +1,18 @@
 
 package com.example.busbooking.business;
 
+import com.example.busbooking.support.DirectTransactionRunner;
+import com.example.busbooking.business.port.repository.BookingRepository;
+import com.example.busbooking.business.port.repository.RouteRepository;
 import com.example.busbooking.business.port.repository.TripRepository;
+import com.example.busbooking.business.port.repository.VehicleRepository;
 import com.example.busbooking.business.service.TripService;
+import com.example.busbooking.domain.exception.BusinessException;
 import com.example.busbooking.domain.exception.ResourceNotFoundException;
 import com.example.busbooking.domain.model.Trip;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -24,8 +29,22 @@ class TripServiceTest {
     @Mock
     private TripRepository tripRepository;
 
-    @InjectMocks
+    @Mock
+    private RouteRepository routeRepository;
+
+    @Mock
+    private VehicleRepository vehicleRepository;
+
+    @Mock
+    private BookingRepository bookingRepository;
+
     private TripService tripService;
+
+    @BeforeEach
+    void setUp() {
+        tripService = new TripService(tripRepository, routeRepository, vehicleRepository,
+                bookingRepository, new DirectTransactionRunner());
+    }
 
     @Test
     void searchTrips_whenTripsExist_shouldReturnMatchingTrips() {
@@ -35,15 +54,15 @@ class TripServiceTest {
         Trip trip = mock(Trip.class);
         List<Trip> expectedTrips = List.of(trip);
 
-        when(tripRepository.search(originId, destinationId, departureDate))
+        when(tripRepository.search(originId, destinationId, departureDate, 2, 10))
                 .thenReturn(expectedTrips);
 
         List<Trip> actualTrips = tripService.searchTrips(
-                originId, destinationId, departureDate
+                originId, destinationId, departureDate, 2, 10
         );
 
         assertEquals(expectedTrips, actualTrips);
-        verify(tripRepository).search(originId, destinationId, departureDate);
+        verify(tripRepository).search(originId, destinationId, departureDate, 2, 10);
     }
 
     @Test
@@ -52,25 +71,33 @@ class TripServiceTest {
         Long destinationId = 2L;
         LocalDate departureDate = LocalDate.of(2026, 10, 25);
 
-        when(tripRepository.search(originId, destinationId, departureDate))
+        when(tripRepository.search(originId, destinationId, departureDate, 0, 20))
                 .thenReturn(List.of());
 
         List<Trip> result = tripService.searchTrips(
-                originId, destinationId, departureDate
+                originId, destinationId, departureDate, 0, 20
         );
 
         assertTrue(result.isEmpty());
-        verify(tripRepository).search(originId, destinationId, departureDate);
+        verify(tripRepository).search(originId, destinationId, departureDate, 0, 20);
     }
 
     @Test
     void searchTrips_whenAllFiltersAreNull_shouldDelegateNullsWithoutChangingThem() {
-        when(tripRepository.search(null, null, null)).thenReturn(List.of());
+        when(tripRepository.search(null, null, null, 0, 20)).thenReturn(List.of());
 
-        assertTrue(tripService.searchTrips(null, null, null).isEmpty());
+        assertTrue(tripService.searchTrips(null, null, null, 0, 20).isEmpty());
 
-        verify(tripRepository).search(null, null, null);
+        verify(tripRepository).search(null, null, null, 0, 20);
         verifyNoMoreInteractions(tripRepository);
+    }
+
+    @Test
+    void searchTrips_rejectsInvalidPaginationBeforeQuerying() {
+        assertThrows(BusinessException.class, () -> tripService.searchTrips(null, null, null, -1, 20));
+        assertThrows(BusinessException.class, () -> tripService.searchTrips(null, null, null, 0, 0));
+        assertThrows(BusinessException.class, () -> tripService.searchTrips(null, null, null, 0, 101));
+        verifyNoInteractions(tripRepository);
     }
 
     @Test

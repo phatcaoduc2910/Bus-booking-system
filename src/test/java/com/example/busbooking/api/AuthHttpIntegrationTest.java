@@ -262,9 +262,14 @@ class AuthHttpIntegrationTest {
     void corsPreflightIsAllowlistedAndDeniedOriginsGetJson403() throws Exception {
         mvc.perform(options("/api/auth/login").header("Origin", "https://client.example")
                         .header("Access-Control-Request-Method", "POST")
-                        .header("Access-Control-Request-Headers", "authorization,content-type"))
+                        .header("Access-Control-Request-Headers", "authorization,content-type,idempotency-key"))
                 .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Origin", "https://client.example"))
+                .andExpect(header().string("Access-Control-Allow-Headers", containsString("idempotency-key")))
                 .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+        mvc.perform(get("/api/trips").header("Origin", "https://client.example"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Expose-Headers",
+                        "Retry-After, X-Page, X-Size, X-Has-Next, Idempotent-Replayed"));
         mvc.perform(options("/api/auth/login").header("Origin", "https://evil.example")
                         .header("Access-Control-Request-Method", "POST"))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.error").value("FORBIDDEN"));

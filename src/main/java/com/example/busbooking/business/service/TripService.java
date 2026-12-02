@@ -1,5 +1,6 @@
 package com.example.busbooking.business.service;
 
+import com.example.busbooking.business.port.TransactionRunner;
 import com.example.busbooking.business.port.repository.TripRepository;
 import com.example.busbooking.business.port.repository.RouteRepository;
 import com.example.busbooking.business.port.repository.VehicleRepository;
@@ -11,57 +12,56 @@ import com.example.busbooking.domain.exception.BusinessException;
 import com.example.busbooking.domain.exception.TripConflictException;
 import com.example.busbooking.domain.exception.ResourceNotFoundException;
 import com.example.busbooking.domain.model.Trip;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
 
-@Service
 public class TripService {
 
+    private final TransactionRunner transactions;
     private final TripRepository tripRepository;
     private final RouteRepository routeRepository;
     private final VehicleRepository vehicleRepository;
     private final BookingRepository bookingRepository;
 
-    public TripService(TripRepository tripRepository, RouteRepository routeRepository,
-                       VehicleRepository vehicleRepository, BookingRepository bookingRepository) {
+    public TripService(TripRepository tripRepository, RouteRepository routeRepository,VehicleRepository vehicleRepository, BookingRepository bookingRepository,TransactionRunner transactions) {
+        this.transactions = transactions;
         this.tripRepository = tripRepository;
         this.routeRepository = routeRepository;
         this.vehicleRepository = vehicleRepository;
         this.bookingRepository = bookingRepository;
     }
 
-    @Transactional(readOnly = true)
     public List<Trip> listForAdmin(Long routeId, TripStatus status, LocalDate departureDate) {
-        return tripRepository.findForAdmin(routeId, status, departureDate);
+        return transactions.inReadOnlyTransaction(() -> tripRepository.findForAdmin(routeId, status, departureDate));
     }
 
-    @Transactional
     public Trip create(SaveTripCommand command) {
-        Vehicle vehicle = validate(command);
-        return tripRepository.save(new Trip(null, command.routeId(), command.vehicleId(),
-                command.departureTime(), command.arrivalTime(), command.price(),
-                vehicle.seatCapacity(), TripStatus.SCHEDULED));
+        return transactions.inTransaction(() -> {
+            Vehicle vehicle = validate(command);
+            return tripRepository.save(new Trip(null, command.routeId(), command.vehicleId(),
+                    command.departureTime(), command.arrivalTime(), command.price(),
+                    vehicle.seatCapacity(), TripStatus.SCHEDULED));
+        });
     }
 
-    @Transactional
     public Trip update(Long tripId, SaveTripCommand command) {
-        Trip current = lockedTrip(tripId);
-        requireScheduled(current);
-        Vehicle vehicle = validate(command);
-        int availableSeats = current.getAvailableSeats();
-        if (!current.getVehicleId().equals(command.vehicleId())) {
-            // Booking creation/cancellation takes this same trip lock before changing seats/status.
-            long confirmedSeats = bookingRepository.countConfirmedSeats(tripId);
-            if (confirmedSeats > vehicle.seatCapacity()) {
-                throw new TripConflictException("Vehicle capacity is smaller than confirmed booked seats");
+        return transactions.inTransaction(() -> {
+            Trip current = lockedTrip(tripId);
+            requireScheduled(current);
+            Vehicle vehicle = validate(command);
+            int availableSeats = current.getAvailableSeats();
+            if (!current.getVehicleId().equals(command.vehicleId())) {
+                // Booking creation/cancellation takes this same trip lock before changing seats/status.
+                long confirmedSeats = bookingRepository.countConfirmedSeats(tripId);
+                if (confirmedSeats > vehicle.seatCapacity()) {
+                    throw new TripConflictException("Vehicle capacity is smaller than confirmed booked seats");
+                }
+                availableSeats = vehicle.seatCapacity() - (int) confirmedSeats;
             }
-            availableSeats = vehicle.seatCapacity() - (int) confirmedSeats;
-        }
-        return tripRepository.save(new Trip(tripId, command.routeId(), command.vehicleId(),
-                command.departureTime(), command.arrivalTime(), command.price(), availableSeats, current.getStatus()));
+            return tripRepository.save(new Trip(tripId, command.routeId(), command.vehicleId(),
+                    command.departureTime(), command.arrivalTime(), command.price(), availableSeats, current.getStatus()));
+        });
     }
 
     private Trip lockedTrip(Long tripId) {
@@ -69,18 +69,19 @@ public class TripService {
                 .orElseThrow(() -> new ResourceNotFoundException("Trip not found with id: " + tripId));
     }
 
-    @Transactional
     public Trip cancel(Long tripId) {
-        Trip current = lockedTrip(tripId);
-        if (current.getStatus() == TripStatus.CANCELLED) return current;
-        requireScheduled(current);
-        // Phase 1 policy: refunds and mass booking cancellation require business approval.
-        if (bookingRepository.countConfirmedSeats(tripId) > 0) {
-            throw new TripConflictException("Trip has confirmed bookings and cannot be cancelled");
-        }
-        return tripRepository.save(new Trip(tripId, current.getRouteId(), current.getVehicleId(),
-                current.getDepartureTime(), current.getArrivalTime(), current.getPrice(),
-                current.getAvailableSeats(), TripStatus.CANCELLED));
+        return transactions.inTransaction(() -> {
+            Trip current = lockedTrip(tripId);
+            if (current.getStatus() == TripStatus.CANCELLED) return current;
+            requireScheduled(current);
+            // Phase 1 policy: refunds and mass booking cancellation require business approval.
+            if (bookingRepository.countConfirmedSeats(tripId) > 0) {
+                throw new TripConflictException("Trip has confirmed bookings and cannot be cancelled");
+            }
+            return tripRepository.save(new Trip(tripId, current.getRouteId(), current.getVehicleId(),
+                    current.getDepartureTime(), current.getArrivalTime(), current.getPrice(),
+                    current.getAvailableSeats(), TripStatus.CANCELLED));
+        });
     }
 
     private void requireScheduled(Trip trip) {
@@ -114,21 +115,18 @@ public class TripService {
     public List<Trip> searchTrips(
             Long originId,
             Long destinationId,
-            LocalDate departureDate) {
-
-        return tripRepository.search(
-                originId,
-                destinationId,
-                departureDate
-        );
+            LocalDate departureDate,
+            int page,
+            int size) {
+        if (page < 0 || size < 1 || size > 100) {
+            throw new BusinessException("Page must be non-negative and size must be between 1 and 100");
+        }
+        return transactions.inReadOnlyTransaction(() ->
+                tripRepository.search(originId, destinationId, departureDate, page, size));
     }
 
     public Trip getTripById(Long tripId) {
-        return tripRepository.findById(tripId)
-                .orElseThrow(() ->
-                        new ResourceNotFoundException(
-                                "Trip not found with id: " + tripId
-                        )
-                );
+        return transactions.inReadOnlyTransaction(() -> tripRepository.findById(tripId)
+                .orElseThrow(() -> new ResourceNotFoundException("Trip not found with id: " + tripId)));
     }
 }

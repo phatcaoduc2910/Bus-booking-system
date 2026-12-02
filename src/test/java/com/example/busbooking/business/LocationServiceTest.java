@@ -1,5 +1,6 @@
 package com.example.busbooking.business;
 
+import com.example.busbooking.support.DirectTransactionRunner;
 import com.example.busbooking.business.command.SaveLocationCommand;
 import com.example.busbooking.business.port.repository.LocationRepository;
 import com.example.busbooking.business.service.LocationService;
@@ -20,7 +21,7 @@ class LocationServiceTest {
     @Mock LocationRepository locations;
 
     @Test void createNormalizesWhitespaceBeforeCheckingAndSaving() {
-        LocationService service = new LocationService(locations);
+        LocationService service = new LocationService(locations, new DirectTransactionRunner());
         when(locations.save(any())).thenAnswer(invocation -> {
             Location value = invocation.getArgument(0);
             return new Location(1L, value.name(), value.province(), value.address());
@@ -34,7 +35,7 @@ class LocationServiceTest {
     }
 
     @Test void createRejectsDuplicate() {
-        LocationService service = new LocationService(locations);
+        LocationService service = new LocationService(locations, new DirectTransactionRunner());
         when(locations.existsByIdentity("A", "B", "C", null)).thenReturn(true);
 
         assertThatThrownBy(() -> service.create(new SaveLocationCommand("A", "B", "C")))
@@ -43,7 +44,7 @@ class LocationServiceTest {
     }
 
     @Test void updateExcludesCurrentIdFromDuplicateCheck() {
-        LocationService service = new LocationService(locations);
+        LocationService service = new LocationService(locations, new DirectTransactionRunner());
         when(locations.findById(7L)).thenReturn(Optional.of(new Location(7L, "Old", "Old", "Old")));
         when(locations.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -54,7 +55,7 @@ class LocationServiceTest {
     }
 
     @Test void updateRejectsMissingLocation() {
-        LocationService service = new LocationService(locations);
+        LocationService service = new LocationService(locations, new DirectTransactionRunner());
         when(locations.findById(99L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.update(99L, new SaveLocationCommand("A", "B", "C")))
@@ -63,7 +64,7 @@ class LocationServiceTest {
     }
 
     @Test void searchTreatsBlankAsAllAndRejectsOverOneHundredCharacters() {
-        LocationService service = new LocationService(locations);
+        LocationService service = new LocationService(locations, new DirectTransactionRunner());
         service.search("   ");
         verify(locations).search("");
 
@@ -72,7 +73,7 @@ class LocationServiceTest {
     }
 
     @Test void validationUsesNormalizedLengthAndRejectsBlankFields() {
-        LocationService service = new LocationService(locations);
+        LocationService service = new LocationService(locations, new DirectTransactionRunner());
         service.create(new SaveLocationCommand("A".repeat(100), "B", "C"));
         assertThatThrownBy(() -> service.create(new SaveLocationCommand("A".repeat(101), "B", "C")))
                 .isInstanceOf(BusinessException.class);

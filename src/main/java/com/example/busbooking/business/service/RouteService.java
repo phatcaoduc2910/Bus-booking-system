@@ -1,5 +1,6 @@
 package com.example.busbooking.business.service;
 
+import com.example.busbooking.business.port.TransactionRunner;
 import com.example.busbooking.business.command.SaveRouteCommand;
 import com.example.busbooking.business.port.repository.LocationRepository;
 import com.example.busbooking.business.port.repository.RouteRepository;
@@ -7,56 +8,59 @@ import com.example.busbooking.domain.enums.RouteStatus;
 import com.example.busbooking.domain.exception.*;
 import com.example.busbooking.domain.model.Location;
 import com.example.busbooking.domain.model.Route;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
-@Service
 public class RouteService {
+    private final TransactionRunner transactions;
     private final RouteRepository routes;
     private final LocationRepository locations;
 
-    public RouteService(RouteRepository routes, LocationRepository locations) {
+    public RouteService(RouteRepository routes, LocationRepository locations,
+                        TransactionRunner transactions) {
+        this.transactions = transactions;
         this.routes = routes;
         this.locations = locations;
     }
 
-    @Transactional(readOnly = true)
     public List<Route> search(Long originId, Long destinationId, RouteStatus status) {
-        requireOptionalPositive(originId, "originId");
-        requireOptionalPositive(destinationId, "destinationId");
-        return routes.search(originId, destinationId, status);
+        return transactions.inReadOnlyTransaction(() -> {
+            requireOptionalPositive(originId, "originId");
+            requireOptionalPositive(destinationId, "destinationId");
+            return routes.search(originId, destinationId, status);
+        });
     }
 
-    @Transactional
     public Route create(SaveRouteCommand command) {
-        Route route = validated(command, null, RouteStatus.ACTIVE);
-        requireUnique(route, null);
-        return routes.save(route);
+        return transactions.inTransaction(() -> {
+            Route route = validated(command, null, RouteStatus.ACTIVE);
+            requireUnique(route, null);
+            return routes.save(route);
+        });
     }
 
-    @Transactional
     public Route update(Long routeId, SaveRouteCommand command) {
-        if (routeId == null || routeId <= 0) {
-            throw new ResourceNotFoundException("Route not found with id: " + routeId);
-        }
-        Route current = routes.findByIdForUpdate(routeId)
-                .orElseThrow(() -> new ResourceNotFoundException("Route not found with id: " + routeId));
-        if (command == null || command.status() == null) {
-            throw new BusinessException("status is required");
-        }
-        Route replacement = validated(command, routeId, command.status());
-        boolean endpointsChanged = !current.origin().id().equals(replacement.origin().id())
-                || !current.destination().id().equals(replacement.destination().id());
-        if (endpointsChanged && routes.hasAnyTrips(routeId)) {
-            throw new RouteEndpointsLockedException();
-        }
-        requireUnique(replacement, routeId);
-        if (current.status() == RouteStatus.ACTIVE && replacement.status() == RouteStatus.INACTIVE
-                && routes.hasOperationalTrips(routeId)) {
-            throw new RouteInUseException();
-        }
-        return routes.save(replacement);
+        return transactions.inTransaction(() -> {
+            if (routeId == null || routeId <= 0) {
+                throw new ResourceNotFoundException("Route not found with id: " + routeId);
+            }
+            Route current = routes.findByIdForUpdate(routeId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Route not found with id: " + routeId));
+            if (command == null || command.status() == null) {
+                throw new BusinessException("status is required");
+            }
+            Route replacement = validated(command, routeId, command.status());
+            boolean endpointsChanged = !current.origin().id().equals(replacement.origin().id())
+                    || !current.destination().id().equals(replacement.destination().id());
+            if (endpointsChanged && routes.hasAnyTrips(routeId)) {
+                throw new RouteEndpointsLockedException();
+            }
+            requireUnique(replacement, routeId);
+            if (current.status() == RouteStatus.ACTIVE && replacement.status() == RouteStatus.INACTIVE
+                    && routes.hasOperationalTrips(routeId)) {
+                throw new RouteInUseException();
+            }
+            return routes.save(replacement);
+        });
     }
 
     private Route validated(SaveRouteCommand command, Long id, RouteStatus status) {

@@ -1,5 +1,6 @@
 package com.example.busbooking.business.service;
 
+import com.example.busbooking.business.port.TransactionRunner;
 import com.example.busbooking.business.command.SaveVehicleCommand;
 import com.example.busbooking.business.port.repository.OperatorRepository;
 import com.example.busbooking.business.port.repository.VehicleRepository;
@@ -9,62 +10,65 @@ import com.example.busbooking.domain.exception.*;
 import com.example.busbooking.domain.model.Operator;
 import com.example.busbooking.domain.model.OperatorSummary;
 import com.example.busbooking.domain.model.Vehicle;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 import java.util.Locale;
 
-@Service
 public class VehicleService {
+    private final TransactionRunner transactions;
     private final VehicleRepository vehicles;
     private final OperatorRepository operators;
 
-    public VehicleService(VehicleRepository vehicles, OperatorRepository operators) {
+    public VehicleService(VehicleRepository vehicles, OperatorRepository operators,
+                          TransactionRunner transactions) {
+        this.transactions = transactions;
         this.vehicles = vehicles;
         this.operators = operators;
     }
 
-    @Transactional(readOnly = true)
     public List<Vehicle> search(String query, Long operatorId, VehicleStatus status) {
-        if (operatorId != null && operatorId <= 0) {
-            throw new BusinessException("operatorId must be a positive number");
-        }
-        return vehicles.search(normalizeQuery(query), operatorId, status);
+        return transactions.inReadOnlyTransaction(() -> {
+            if (operatorId != null && operatorId <= 0) {
+                throw new BusinessException("operatorId must be a positive number");
+            }
+            return vehicles.search(normalizeQuery(query), operatorId, status);
+        });
     }
 
-    @Transactional
     public Vehicle create(SaveVehicleCommand command) {
-        Vehicle vehicle = validated(command, null, VehicleStatus.ACTIVE, null, true);
-        requireUnique(vehicle, null);
-        return vehicles.save(vehicle);
+        return transactions.inTransaction(() -> {
+            Vehicle vehicle = validated(command, null, VehicleStatus.ACTIVE, null, true);
+            requireUnique(vehicle, null);
+            return vehicles.save(vehicle);
+        });
     }
 
-    @Transactional
     public Vehicle update(Long vehicleId, SaveVehicleCommand command) {
-        if (vehicleId == null || vehicleId <= 0) {
-            throw new ResourceNotFoundException("Vehicle not found with id: " + vehicleId);
-        }
-        Vehicle current = vehicles.findByIdForUpdate(vehicleId)
-                .orElseThrow(() -> new ResourceNotFoundException("Vehicle not found with id: " + vehicleId));
-        if (command == null || command.status() == null) throw new BusinessException("status is required");
-        boolean operatorChanged = command.operatorId() != null
-                && !current.operator().id().equals(command.operatorId());
-        boolean needsActiveOperator = operatorChanged || command.status() != VehicleStatus.INACTIVE;
-        Vehicle replacement = validated(command, vehicleId, command.status(), current.createdAt(), needsActiveOperator);
-        boolean identityChanged = operatorChanged
-                || !current.licensePlate().equals(replacement.licensePlate())
-                || !current.vehicleType().equals(replacement.vehicleType());
-        if (identityChanged && vehicles.hasAnyTrips(vehicleId)) {
-            throw new VehicleIdentityLockedException();
-        }
-        requireUnique(replacement, vehicleId);
-        boolean capacityChanged = current.seatCapacity() != replacement.seatCapacity();
-        boolean leavesActive = current.status() == VehicleStatus.ACTIVE
-                && replacement.status() != VehicleStatus.ACTIVE;
-        if ((capacityChanged || leavesActive) && vehicles.hasOperationalTrips(vehicleId)) {
-            throw new VehicleInUseException();
-        }
-        return vehicles.save(replacement);
+        return transactions.inTransaction(() -> {
+            if (vehicleId == null || vehicleId <= 0) {
+                throw new ResourceNotFoundException("Vehicle not found with id: " + vehicleId);
+            }
+            Vehicle current = vehicles.findByIdForUpdate(vehicleId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Vehicle not found with id: " + vehicleId));
+            if (command == null || command.status() == null) throw new BusinessException("status is required");
+            boolean operatorChanged = command.operatorId() != null
+                    && !current.operator().id().equals(command.operatorId());
+            boolean needsActiveOperator = operatorChanged || command.status() != VehicleStatus.INACTIVE;
+            Vehicle replacement = validated(command, vehicleId, command.status(), current.createdAt(), needsActiveOperator);
+            boolean identityChanged = operatorChanged
+                    || !current.licensePlate().equals(replacement.licensePlate())
+                    || !current.vehicleType().equals(replacement.vehicleType());
+            if (identityChanged && vehicles.hasAnyTrips(vehicleId)) {
+                throw new VehicleIdentityLockedException();
+            }
+            requireUnique(replacement, vehicleId);
+            boolean capacityChanged = current.seatCapacity() != replacement.seatCapacity();
+            boolean leavesActive = current.status() == VehicleStatus.ACTIVE
+                    && replacement.status() != VehicleStatus.ACTIVE;
+            if ((capacityChanged || leavesActive) && vehicles.hasOperationalTrips(vehicleId)) {
+                throw new VehicleInUseException();
+            }
+            return vehicles.save(replacement);
+        });
     }
 
     private Vehicle validated(SaveVehicleCommand command, Long id, VehicleStatus status,

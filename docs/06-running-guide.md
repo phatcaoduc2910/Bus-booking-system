@@ -5,6 +5,7 @@
 
 - **Spring Boot backend:** REST API, mặc định ở `http://localhost:8085` khi chạy local với cấu hình hiện dùng.
 - **PostgreSQL:** lưu tài khoản, danh mục, chuyến xe và booking; **Flyway** thực thi/kiểm tra migration khi ứng dụng khởi động.
+- **Redis 7:** hạ tầng dùng chung cho các adapter cache/idempotency; Compose dùng `redis:6379`, backend local dùng `localhost:6379` mặc định.
 - **SMTP:** dùng để gửi mã xác thực email (OTP). Có thể dùng **Mailpit** để kiểm tra email trong môi trường phát triển.
 - **Swagger/OpenAPI:** thử các endpoint; trong Pha 1 hệ thống có **32 REST API** theo phạm vi đã chốt.
 
@@ -52,7 +53,7 @@ docker compose version
 
 ## 6.4. Cách 1: Chạy bằng Docker Compose (khuyến nghị)
 
-**Bước 1.** Kiểm tra Compose hợp lệ và xem tên service thực tế: `compose.yaml` có `postgres`, `backend`, `mailpit`; PostgreSQL publish `5435:5432`, backend `8086:8085`, Mailpit UI `8026:8025`; SMTP 1025 chỉ dùng trong Docker network.
+**Bước 1.** Kiểm tra Compose hợp lệ và xem tên service thực tế: `compose.yaml` có `postgres`, `redis`, `backend`, `mailpit`; PostgreSQL publish `5435:5432`, Redis `127.0.0.1:6379:6379` (cổng host đổi bằng `REDIS_PORT`), backend `8086:8085`, Mailpit UI `8026:8025`; SMTP 1025 chỉ dùng trong Docker network.
 
 ```powershell
 docker compose config --quiet
@@ -205,4 +206,59 @@ Baseline hiệu năng GET Trip / POST Booking Pha 1 trên Kaggle CPU, script Loc
 | HTTP `429` khi thử auth | Rate limit đăng ký/đăng nhập/OTP; chờ hết cửa sổ giới hạn thay vì gọi liên tục |
 | Port 8085/8086/5435/1025/8025/8026 bị chiếm | Dùng `docker ps`, `Get-NetTCPConnection -State Listen`; điều chỉnh cổng phù hợp trong cấu hình |
 | Chạy Java trong container không kết nối được DB | JDBC URL không được dùng `localhost` để chỉ container PostgreSQL khác; dùng tên service/network thực tế |
+
+## 6.9. Nền tảng Chặng 0 và bàn giao cho nhóm
+
+### Redis dùng chung với Khánh
+
+`pom.xml` bổ sung Spring Data Redis, Actuator và Micrometer Prometheus; phiên bản do Spring Boot quản lý. `application.properties` đọc `REDIS_HOST`/`REDIS_PORT`, mặc định `localhost:6379`. Compose truyền `REDIS_HOST=redis`, `REDIS_PORT=6379` và đợi Redis healthy trước khi khởi động backend.
+
+Spring Boot tự tạo `RedisConnectionFactory` và `StringRedisTemplate` ([tài liệu Spring Boot 4.0](https://docs.spring.io/spring-boot/4.0/reference/data/nosql.html#data.nosql.redis.connecting)). Các adapter của Khánh và những thành viên khác inject cùng các bean này qua constructor; không tự tạo thêm connection factory/template. Các kiểu Spring Redis nằm ở tầng ngoài; port trong `business` tiếp tục dùng Java thuần. Chặng 0 cung cấp kết nối, chưa triển khai cache hay xử lý idempotency.
+
+```powershell
+# Cần .env đã điền các biến bắt buộc của Compose.
+docker compose up -d redis
+docker compose exec redis redis-cli ping
+# Kết quả mong đợi: PONG
+
+# Khi backend đã chạy: health kiểm tra cả PostgreSQL và Redis.
+Invoke-RestMethod http://localhost:8086/actuator/health
+# Kết quả mong đợi: status = UP
+```
+
+Nếu backend chạy bằng Maven/IDE, dùng cổng `8085` và đặt `REDIS_HOST=localhost`; `REDIS_PORT` phải khớp cổng host của Redis. `/actuator/prometheus` yêu cầu JWT của `ADMIN` hoặc `SUPER_ADMIN`. Health công khai chỉ trả trạng thái tổng quát. Health cũng kiểm tra SMTP: nếu Redis đã `PONG` nhưng HTTP trả `503`, kiểm tra SMTP và lưu ý override host trong phần 6.4. Riêng fixture Redis của integration test tắt mail health vì không khởi động SMTP.
+
+### Hợp đồng phân trang để Dũng và Khánh đối chiếu
+
+Port và service nhận `(Long originId, Long destinationId, LocalDate departureDate, int page, int size)` và trả `List<Trip>`. `page` bắt đầu từ 0, HTTP mặc định `page=0&size=20`, `size` từ 1 đến 100. Thứ tự cố định `departureTime ASC, id ASC`; ngày khởi hành dùng khoảng `[00:00 ngày chọn, 00:00 ngày kế tiếp)`. Trang vượt dữ liệu trả danh sách rỗng. `PageRequest`/`Pageable` chỉ nằm ở tầng `data`.
+
+HTTP vẫn trả mảng JSON, có `X-Page` và `X-Size`. CORS cho phép `Authorization`, `Content-Type`, `Idempotency-Key`; expose `Retry-After`, `X-Page`, `X-Size`, `X-Has-Next`, `Idempotent-Replayed`. Hai header cuối được chuẩn bị cho phần tiếp theo; Chặng 0 chưa tính `hasNext` hoặc replay booking. Không suy ra `hasNext` chỉ bằng việc trang có đủ `size` phần tử. Khi làm cache, cần đưa cả `page` và `size` vào cache key.
+
+Đây là hợp đồng hiện thực trong source để nhóm review; cần Dũng và Khánh xác nhận trước khi coi là đã thống nhất giữa các thành viên.
+
+### Kiểm tra và bàn giao
+
+```powershell
+# Docker Desktop đang chạy; PostgreSQL test tự tạo nếu không đặt TEST_DB_URL.
+# RedisInfrastructureIntegrationTest tự tạo Redis riêng, không dùng Redis development.
+.\mvnw.cmd clean verify
+git diff --check
+git status --short
+git diff
+```
+
+Kiểm tra thay đổi rồi tạo commit/PR nền tảng bao gồm cả phần Clean Architecture đang làm và Chặng 0. Các lệnh sau dành cho repository đã có remote `origin`; kiểm tra toàn bộ file stage trước khi commit:
+
+```powershell
+git switch -c feat/stage0-foundation
+git add pom.xml compose.yaml .env.example .env.docker.example README.md docs/04-api-design.md docs/06-running-guide.md src
+git diff --cached --stat
+git diff --cached
+git commit -m "feat: add stage 0 Redis and pagination foundation"
+git push -u origin feat/stage0-foundation
+```
+
+Mở PR từ `feat/stage0-foundation` vào nhánh chung, gửi hợp đồng ở trên để Dũng và Khánh xác nhận. Không stage `.env` hay secret. Sau khi merge commit nền tảng vào nhánh chung, mỗi thành viên lưu/commit công việc riêng trước rồi `git fetch origin` và `git rebase origin/<nhanh-chung>` trên nhánh của mình; xử lý conflict và chạy lại test.
+
+Theo dõi tiến độ: **Clean Architecture + ArchUnit = TRUE** sau khi test kiến trúc xanh. **Chặng 0 = FALSE** cho đến khi compile/test xanh, Redis được xác minh, hợp đồng được nhóm xác nhận và commit/PR sẵn sàng để rebase.
 
