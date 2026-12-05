@@ -8,6 +8,7 @@ import com.example.busbooking.api.mapper.BookingDtoMapper;
 import com.example.busbooking.business.service.BookingService;
 import com.example.busbooking.domain.exception.ForbiddenOperationException;
 import com.example.busbooking.domain.model.Booking;
+import com.example.busbooking.domain.model.PageSlice;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -103,19 +104,25 @@ class BookingControllerTest {
     }
 
     @Test
-    void history_shouldReturnCurrentUsersBookings() {
+    void history_shouldReturnCurrentUsersBookingsWithPaginationHeaders() {
         Booking booking1 = mock(Booking.class);
         Booking booking2 = mock(Booking.class);
         BookingHistoryResponse response1 = mock(BookingHistoryResponse.class);
         BookingHistoryResponse response2 = mock(BookingHistoryResponse.class);
-        when(bookingService.history(7L)).thenReturn(List.of(booking1, booking2));
+        when(bookingService.history(7L, 0, 20))
+                .thenReturn(new PageSlice<>(List.of(booking1, booking2), 0, 20, true));
         when(mapper.toHistoryResponse(booking1)).thenReturn(response1);
         when(mapper.toHistoryResponse(booking2)).thenReturn(response2);
 
-        List<BookingHistoryResponse> result = bookingController.history(authentication("7", "ROLE_USER"));
+        ResponseEntity<List<BookingHistoryResponse>> result =
+                bookingController.history(authentication("7", "ROLE_USER"), 0, 20);
 
-        assertEquals(List.of(response1, response2), result);
-        verify(bookingService).history(7L);
+        assertEquals(HttpStatus.OK, result.getStatusCode());
+        assertEquals(List.of(response1, response2), result.getBody());
+        assertEquals("0", result.getHeaders().getFirst("X-Page"));
+        assertEquals("20", result.getHeaders().getFirst("X-Size"));
+        assertEquals("true", result.getHeaders().getFirst("X-Has-Next"));
+        verify(bookingService).history(7L, 0, 20);
     }
 
     @Test

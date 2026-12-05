@@ -4,6 +4,8 @@ import com.example.busbooking.api.dto.booking.*;
 import com.example.busbooking.api.mapper.BookingDtoMapper;
 import com.example.busbooking.business.service.BookingService;
 import com.example.busbooking.domain.exception.ForbiddenOperationException;
+import com.example.busbooking.domain.model.Booking;
+import com.example.busbooking.domain.model.PageSlice;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 
 import jakarta.validation.Valid;
@@ -45,9 +47,18 @@ public class BookingController {
     }
 
     @GetMapping("/users/me/bookings")
-    public List<BookingHistoryResponse> history(Authentication authentication) {
-        return bookingService.history(userId(authentication)).stream()
+    public ResponseEntity<List<BookingHistoryResponse>> history(
+            Authentication authentication,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        PageSlice<Booking> slice = bookingService.history(userId(authentication), page, size);
+        List<BookingHistoryResponse> responses = slice.items().stream()
                 .map(mapper::toHistoryResponse).toList();
+        return ResponseEntity.ok()
+                .header("X-Page", String.valueOf(slice.page()))
+                .header("X-Size", String.valueOf(slice.size()))
+                .header("X-Has-Next", String.valueOf(slice.hasNext()))
+                .body(responses);
     }
 
     private Long userId(Authentication authentication) {

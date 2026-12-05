@@ -6,6 +6,7 @@ import com.example.busbooking.domain.enums.BookingStatus;
 import com.example.busbooking.domain.enums.TripStatus;
 import com.example.busbooking.domain.exception.*;
 import com.example.busbooking.domain.model.Booking;
+import com.example.busbooking.domain.model.PageSlice;
 import com.example.busbooking.domain.model.Trip;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -60,8 +61,20 @@ public class BookingService {
     }
 
     @Transactional(readOnly = true)
+    public PageSlice<Booking> history(Long userId, int page, int size) {
+        TripService.validatePagination(page, size);
+        return bookingRepository.findByUserId(userId, page, size);
+    }
+
+    @Transactional(readOnly = true)
     public List<Booking> listForAdmin(Long userId, Long tripId, BookingStatus status) {
         return bookingRepository.findForAdmin(userId, tripId, status);
+    }
+
+    @Transactional(readOnly = true)
+    public PageSlice<Booking> listForAdmin(Long userId, Long tripId, BookingStatus status, int page, int size) {
+        TripService.validatePagination(page, size);
+        return bookingRepository.findForAdmin(userId, tripId, status, page, size);
     }
 
     @Transactional

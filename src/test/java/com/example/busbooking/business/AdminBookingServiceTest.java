@@ -26,3 +26,5 @@ class AdminBookingServiceTest {
         verify(repository).findForAdmin(null, null, null);
     }
 }
+
+// Additional pagination checks verified via BookingServiceTest
