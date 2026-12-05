@@ -29,7 +29,9 @@ public class BookingService {
     public Booking create(Long userId, Long tripId, String passengerName,
                           String passengerPhone, int quantity) {
         if (quantity <= 0) throw new BusinessException("Quantity must be greater than zero");
-        Trip trip = tripRepository.findByIdForUpdate(tripId)
+
+        // Read trip snapshot without taking a long-lived SELECT FOR UPDATE lock before validation.
+        Trip trip = tripRepository.findById(tripId)
                 .orElseThrow(() -> new ResourceNotFoundException("Trip not found with id: " + tripId));
         if (trip.getStatus() != TripStatus.SCHEDULED) {
             throw new BusinessException("Trip is not available for booking");
@@ -37,9 +39,17 @@ public class BookingService {
         if (trip.getAvailableSeats() < quantity) {
             throw new InsufficientSeatsException("Not enough available seats");
         }
+
+        // Single atomic conditional UPDATE acquires the row lock only for the seat decrement.
         if (!tripRepository.updateAvailableSeats(tripId, -quantity)) {
+            Trip latest = tripRepository.findById(tripId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Trip not found with id: " + tripId));
+            if (latest.getStatus() != TripStatus.SCHEDULED) {
+                throw new BusinessException("Trip is not available for booking");
+            }
             throw new InsufficientSeatsException("Not enough available seats");
         }
+
         BigDecimal total = trip.getPrice().multiply(BigDecimal.valueOf(quantity));
         Booking booking = new Booking(null, "BK-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20), userId, tripId,
                 passengerName, passengerPhone, quantity, trip.getPrice(), total,

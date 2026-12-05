@@ -307,6 +307,56 @@ class TripBookingIntegrationTest {
                 .andExpect(jsonPath("$.length()").value(2));
     }
 
+
+    @Test
+    @Order(8)
+    void highConcurrencyContentionForLast40SeatsNeverOversells() throws Exception {
+        jdbc.update("UPDATE vehicles SET seat_capacity = 40 WHERE id = ?", vehicleId);
+        jdbc.update("UPDATE trips SET available_seats = 40 WHERE id = ?", tripId);
+
+        int contenders = 80;
+        String token = jwt.issue(userId).value();
+        String body = """
+                {"tripId":%d,"passengerName":"Race Runner","passengerPhone":"0901234567","quantity":1}
+                """.formatted(tripId);
+
+        CountDownLatch ready = new CountDownLatch(contenders);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(contenders);
+        try {
+            java.util.List<Future<Integer>> futures = new java.util.ArrayList<>();
+            for (int i = 0; i < contenders; i++) {
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    start.await(10, TimeUnit.SECONDS);
+                    return mvc.perform(post("/api/bookings")
+                                    .header("Authorization", "Bearer " + token)
+                                    .contentType(APPLICATION_JSON)
+                                    .content(body))
+                            .andReturn().getResponse().getStatus();
+                }));
+            }
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+
+            int createdCount = 0;
+            int conflictCount = 0;
+            for (Future<Integer> f : futures) {
+                int status = f.get(30, TimeUnit.SECONDS);
+                if (status == 201) createdCount++;
+                else if (status == 409) conflictCount++;
+                else throw new AssertionError("Unexpected HTTP status: " + status);
+            }
+
+            assertThat(createdCount).isEqualTo(40);
+            assertThat(conflictCount).isEqualTo(40);
+            assertThat(jdbc.queryForObject("SELECT available_seats FROM trips WHERE id = ?", Integer.class, tripId)).isZero();
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM bookings WHERE trip_id = ?", Long.class, tripId)).isEqualTo(40L);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     private Long roleId(String name) {
         return jdbc.queryForObject("SELECT id FROM roles WHERE name = ?", Long.class, name);
     }

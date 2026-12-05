@@ -2,7 +2,6 @@ package com.example.busbooking.data.repository;
 
 import com.example.busbooking.data.entity.TripEntity;
 import jakarta.persistence.LockModeType;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -121,11 +120,12 @@ public interface SpringDataTripRepository
             @Param("tripId") Long tripId
     );
 
-    @Modifying
+    @Modifying(flushAutomatically = true)
     @Query("""
         UPDATE TripEntity t
         SET t.availableSeats = t.availableSeats + :seatDelta
         WHERE t.id = :tripId
+          AND t.status = com.example.busbooking.domain.enums.TripStatus.SCHEDULED
           AND t.availableSeats + :seatDelta >= 0
         """)
     int updateAvailableSeats(
