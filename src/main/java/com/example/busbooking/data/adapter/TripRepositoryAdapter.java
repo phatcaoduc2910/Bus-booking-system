@@ -3,7 +3,9 @@ package com.example.busbooking.data.adapter;
 import com.example.busbooking.business.port.repository.TripRepository;
 import com.example.busbooking.data.entity.TripEntity;
 import com.example.busbooking.data.mapper.TripPersistenceMapper;
+import com.example.busbooking.data.repository.OffsetLimitPageable;
 import com.example.busbooking.data.repository.SpringDataTripRepository;
+import com.example.busbooking.domain.model.PageSlice;
 import com.example.busbooking.domain.model.Trip;
 import org.springframework.stereotype.Component;
 
@@ -44,8 +46,6 @@ public class TripRepositoryAdapter implements TripRepository {
         entity.updateDetails(trip.getRouteId(), trip.getVehicleId(), trip.getDepartureTime(),
                 trip.getArrivalTime(), trip.getPrice(), trip.getAvailableSeats(), trip.getStatus());
         entity = springDataTripRepository.saveAndFlush(entity);
-        // Scalar foreign keys own these columns. Refresh only this trip after flushing so read-only
-        // route/vehicle associations reflect changed IDs, without clearing other pending work.
         entityManager.refresh(entity);
         return tripPersistenceMapper.toDomain(entity);
     }
@@ -67,6 +67,28 @@ public class TripRepositoryAdapter implements TripRepository {
         return entities.stream()
                 .map(tripPersistenceMapper::toDomain)
                 .toList();
+    }
+
+    @Override
+    public PageSlice<Trip> search(
+            Long originId,
+            Long destinationId,
+            LocalDate departureDate,
+            int page,
+            int size) {
+
+        List<Trip> fetched = springDataTripRepository.search(
+                        originId,
+                        destinationId,
+                        departureDate == null ? null : departureDate.atStartOfDay(),
+                        departureDate == null ? null : departureDate.plusDays(1).atStartOfDay(),
+                        OffsetLimitPageable.ofPagePlusOne(page, size)
+                )
+                .stream()
+                .map(tripPersistenceMapper::toDomain)
+                .toList();
+
+        return PageSlice.fromFetched(fetched, page, size);
     }
 
     @Override

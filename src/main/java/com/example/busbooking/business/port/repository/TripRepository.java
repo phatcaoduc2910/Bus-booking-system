@@ -1,5 +1,6 @@
 package com.example.busbooking.business.port.repository;
 
+import com.example.busbooking.domain.model.PageSlice;
 import com.example.busbooking.domain.model.Trip;
 
 import java.time.LocalDate;
@@ -16,6 +17,19 @@ public interface TripRepository {
             Long destinationId,
             LocalDate departureDate
     );
+
+    default PageSlice<Trip> search(
+            Long originId,
+            Long destinationId,
+            LocalDate departureDate,
+            int page,
+            int size
+    ) {
+        List<Trip> all = search(originId, destinationId, departureDate);
+        int fromIndex = Math.min(page * size, all.size());
+        int toIndex = Math.min(fromIndex + size + 1, all.size());
+        return PageSlice.fromFetched(all.subList(fromIndex, toIndex), page, size);
+    }
 
     Optional<Trip> findById(Long tripId);
 

@@ -1,9 +1,10 @@
-
 package com.example.busbooking.business;
 
 import com.example.busbooking.business.port.repository.TripRepository;
 import com.example.busbooking.business.service.TripService;
+import com.example.busbooking.domain.exception.BusinessException;
 import com.example.busbooking.domain.exception.ResourceNotFoundException;
+import com.example.busbooking.domain.model.PageSlice;
 import com.example.busbooking.domain.model.Trip;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -71,6 +72,20 @@ class TripServiceTest {
 
         verify(tripRepository).search(null, null, null);
         verifyNoMoreInteractions(tripRepository);
+    }
+
+    @Test
+    void searchTripsPaginated_validatesBoundsAndDelegatesToRepository() {
+        Trip trip = mock(Trip.class);
+        PageSlice<Trip> expected = new PageSlice<>(List.of(trip), 0, 20, false);
+        when(tripRepository.search(1L, 2L, null, 0, 20)).thenReturn(expected);
+
+        PageSlice<Trip> actual = tripService.searchTrips(1L, 2L, null, 0, 20);
+
+        assertSame(expected, actual);
+        assertThrows(BusinessException.class, () -> tripService.searchTrips(1L, 2L, null, -1, 20));
+        assertThrows(BusinessException.class, () -> tripService.searchTrips(1L, 2L, null, 0, 0));
+        assertThrows(BusinessException.class, () -> tripService.searchTrips(1L, 2L, null, 0, 101));
     }
 
     @Test

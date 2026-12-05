@@ -1,8 +1,9 @@
-
 package com.example.busbooking.data.repository;
 
 import com.example.busbooking.data.entity.TripEntity;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -32,12 +33,21 @@ public interface SpringDataTripRepository
                                   LocalDateTime start, LocalDateTime end,
                                   boolean skipRoute, boolean skipStatus, boolean skipDate);
 
-    // Giữ nguyên API mà RepositoryAdapter đang sử dụng
     default List<TripEntity> search(
             Long originId,
             Long destinationId,
             LocalDateTime departureDate,
             LocalDateTime departureDateEnd
+    ) {
+        return search(originId, destinationId, departureDate, departureDateEnd, Pageable.unpaged());
+    }
+
+    default List<TripEntity> search(
+            Long originId,
+            Long destinationId,
+            LocalDateTime departureDate,
+            LocalDateTime departureDateEnd,
+            Pageable pageable
     ) {
         if ((departureDate == null) != (departureDateEnd == null)) {
             throw new IllegalArgumentException(
@@ -52,7 +62,8 @@ public interface SpringDataTripRepository
                 departureDateEnd,
                 originId == null,
                 destinationId == null,
-                departureDate == null
+                departureDate == null,
+                pageable
         );
     }
 
@@ -73,7 +84,7 @@ public interface SpringDataTripRepository
                   AND t.departureTime < :departureDateEnd
               )
           )
-        ORDER BY t.departureTime ASC
+        ORDER BY t.departureTime ASC, t.id ASC
         """)
     List<TripEntity> searchFiltered(
             @Param("originId") Long originId,
@@ -82,7 +93,8 @@ public interface SpringDataTripRepository
             @Param("departureDateEnd") LocalDateTime departureDateEnd,
             @Param("skipOrigin") boolean skipOrigin,
             @Param("skipDestination") boolean skipDestination,
-            @Param("skipDate") boolean skipDate
+            @Param("skipDate") boolean skipDate,
+            Pageable pageable
     );
 
     @Query("""
@@ -100,8 +112,6 @@ public interface SpringDataTripRepository
     );
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    // Lock the root row before loading associations. A joined locking query can lose the row
-    // during PostgreSQL's recheck if a concurrent update changes its vehicle foreign key.
     @Query("""
         SELECT t
         FROM TripEntity t

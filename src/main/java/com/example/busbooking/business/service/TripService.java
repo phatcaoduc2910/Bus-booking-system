@@ -6,6 +6,7 @@ import com.example.busbooking.business.port.repository.VehicleRepository;
 import com.example.busbooking.business.port.repository.BookingRepository;
 import com.example.busbooking.business.command.SaveTripCommand;
 import com.example.busbooking.domain.enums.*;
+import com.example.busbooking.domain.model.PageSlice;
 import com.example.busbooking.domain.model.Vehicle;
 import com.example.busbooking.domain.exception.BusinessException;
 import com.example.busbooking.domain.exception.TripConflictException;
@@ -19,6 +20,10 @@ import java.util.List;
 
 @Service
 public class TripService {
+
+    public static final int DEFAULT_PAGE = 0;
+    public static final int DEFAULT_PAGE_SIZE = 20;
+    public static final int MAX_PAGE_SIZE = 100;
 
     private final TripRepository tripRepository;
     private final RouteRepository routeRepository;
@@ -53,7 +58,6 @@ public class TripService {
         Vehicle vehicle = validate(command);
         int availableSeats = current.getAvailableSeats();
         if (!current.getVehicleId().equals(command.vehicleId())) {
-            // Booking creation/cancellation takes this same trip lock before changing seats/status.
             long confirmedSeats = bookingRepository.countConfirmedSeats(tripId);
             if (confirmedSeats > vehicle.seatCapacity()) {
                 throw new TripConflictException("Vehicle capacity is smaller than confirmed booked seats");
@@ -74,7 +78,6 @@ public class TripService {
         Trip current = lockedTrip(tripId);
         if (current.getStatus() == TripStatus.CANCELLED) return current;
         requireScheduled(current);
-        // Phase 1 policy: refunds and mass booking cancellation require business approval.
         if (bookingRepository.countConfirmedSeats(tripId) > 0) {
             throw new TripConflictException("Trip has confirmed bookings and cannot be cancelled");
         }
@@ -99,10 +102,8 @@ public class TripService {
                 || command.price().compareTo(new java.math.BigDecimal("9999999999.99")) > 0) {
             throw new BusinessException("Invalid trip times, price or references");
         }
-        // Serialize trip assignment with route endpoint/status changes.
         var route = routeRepository.findByIdForUpdate(command.routeId())
                 .orElseThrow(() -> new ResourceNotFoundException("Route not found with id: " + command.routeId()));
-        // Serialize trip assignment with vehicle capacity/status/identity changes.
         Vehicle vehicle = vehicleRepository.findByIdForUpdate(command.vehicleId())
                 .orElseThrow(() -> new ResourceNotFoundException("Vehicle not found with id: " + command.vehicleId()));
         if (route.status() != RouteStatus.ACTIVE || vehicle.status() != VehicleStatus.ACTIVE) {
@@ -121,6 +122,31 @@ public class TripService {
                 destinationId,
                 departureDate
         );
+    }
+
+    public PageSlice<Trip> searchTrips(
+            Long originId,
+            Long destinationId,
+            LocalDate departureDate,
+            int page,
+            int size) {
+        validatePagination(page, size);
+        return tripRepository.search(
+                originId,
+                destinationId,
+                departureDate,
+                page,
+                size
+        );
+    }
+
+    public static void validatePagination(int page, int size) {
+        if (page < 0) {
+            throw new BusinessException("Page index must not be less than zero");
+        }
+        if (size < 1 || size > MAX_PAGE_SIZE) {
+            throw new BusinessException("Page size must be between 1 and " + MAX_PAGE_SIZE);
+        }
     }
 
     public Trip getTripById(Long tripId) {
