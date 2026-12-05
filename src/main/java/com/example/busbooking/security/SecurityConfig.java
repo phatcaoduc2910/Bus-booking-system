@@ -44,7 +44,7 @@ public class SecurityConfig {
         cors.setAllowedOrigins(origins);
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
-        cors.setExposedHeaders(List.of("Retry-After"));
+        cors.setExposedHeaders(List.of("Retry-After", "X-Page", "X-Size", "X-Has-Next"));
         cors.setAllowCredentials(false);
         cors.setMaxAge(600L);
         corsSource.registerCorsConfiguration("/api/**", cors);

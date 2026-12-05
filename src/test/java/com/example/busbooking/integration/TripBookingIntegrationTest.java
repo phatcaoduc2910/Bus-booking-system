@@ -1,6 +1,7 @@
 package com.example.busbooking.integration;
 
 import com.example.busbooking.api.dto.booking.BookingResponse;
+import com.example.busbooking.domain.model.Booking;
 import com.example.busbooking.api.dto.trip.TripResponse;
 import com.example.busbooking.business.service.BookingService;
 import com.example.busbooking.security.JwtService;
@@ -16,7 +17,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.UUID;
 import java.util.concurrent.*;
@@ -97,6 +97,9 @@ class TripBookingIntegrationTest {
                         .param("destinationId", destinationId.toString())
                         .param("departureDate", "2026-10-25"))
                 .andExpect(status().isOk())
+                .andExpect(header().string("X-Page", "0"))
+                .andExpect(header().string("X-Size", "20"))
+                .andExpect(header().string("X-Has-Next", "false"))
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].departureTime").value("2026-10-25T08:00:00"))
                 .andExpect(jsonPath("$[1].departureTime").value("2026-10-25T23:59:00"))
@@ -223,6 +226,85 @@ class TripBookingIntegrationTest {
                 .isEqualTo(4);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM bookings WHERE trip_id = ?", Long.class, tripId))
                 .isZero();
+    }
+
+    @Test
+    @Order(7)
+    void paginationSlicesTripsUserBookingsAndAdminBookingsWithHeaders() throws Exception {
+        Long trip2 = insertTrip(LocalDateTime.of(2026, 10, 25, 10, 0), 5, "SCHEDULED");
+        Long trip3 = insertTrip(LocalDateTime.of(2026, 10, 25, 12, 0), 5, "SCHEDULED");
+
+        mvc.perform(get("/api/trips")
+                        .param("originId", originId.toString())
+                        .param("destinationId", destinationId.toString())
+                        .param("page", "0")
+                        .param("size", "2"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Page", "0"))
+                .andExpect(header().string("X-Size", "2"))
+                .andExpect(header().string("X-Has-Next", "true"))
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(tripId))
+                .andExpect(jsonPath("$[1].id").value(trip2));
+
+        mvc.perform(get("/api/trips")
+                        .param("originId", originId.toString())
+                        .param("destinationId", destinationId.toString())
+                        .param("page", "1")
+                        .param("size", "2"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Page", "1"))
+                .andExpect(header().string("X-Size", "2"))
+                .andExpect(header().string("X-Has-Next", "false"))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(trip3));
+
+        mvc.perform(get("/api/trips").param("page", "-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("BUSINESS_ERROR"));
+        mvc.perform(get("/api/trips").param("size", "101"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("BUSINESS_ERROR"));
+
+        String userToken = jwt.issue(userId).value();
+        String adminToken = jwt.issue(adminId).value();
+        Booking b1 = bookingService.create(userId, tripId, "Khach 1", "0901111111", 1);
+        Booking b2 = bookingService.create(userId, trip2, "Khach 2", "0902222222", 1);
+        Booking b3 = bookingService.create(userId, trip3, "Khach 3", "0903333333", 1);
+
+        mvc.perform(get("/api/users/me/bookings")
+                        .header("Authorization", "Bearer " + userToken)
+                        .param("page", "0")
+                        .param("size", "2"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Page", "0"))
+                .andExpect(header().string("X-Size", "2"))
+                .andExpect(header().string("X-Has-Next", "true"))
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(b3.getId()))
+                .andExpect(jsonPath("$[1].id").value(b2.getId()));
+
+        mvc.perform(get("/api/users/me/bookings")
+                        .header("Authorization", "Bearer " + userToken)
+                        .param("page", "1")
+                        .param("size", "2"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Page", "1"))
+                .andExpect(header().string("X-Size", "2"))
+                .andExpect(header().string("X-Has-Next", "false"))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(b1.getId()));
+
+        mvc.perform(get("/api/admin/bookings")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .param("userId", userId.toString())
+                        .param("page", "0")
+                        .param("size", "2"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Page", "0"))
+                .andExpect(header().string("X-Size", "2"))
+                .andExpect(header().string("X-Has-Next", "true"))
+                .andExpect(jsonPath("$.length()").value(2));
     }
 
     private Long roleId(String name) {

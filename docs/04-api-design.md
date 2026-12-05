@@ -288,3 +288,10 @@ Swagger UI và JSON OpenAPI phụ thuộc profile/cấu hình đang bật. Bản
 - Swagger UI: `http://localhost:8085/swagger-ui/index.html`
 - OpenAPI JSON: `http://localhost:8085/v3/api-docs`
 
+
+## 4.6. Quy ước phân trang (Pagination)
+
+Các endpoint danh sách lớn (`GET /api/trips`, `GET /api/users/me/bookings`, `GET /api/admin/bookings`) hỗ trợ phân trang qua query parameters mà **giữ nguyên response body dạng mảng JSON (`List<...>`)** để đảm bảo tương thích ngược:
+
+- **Query parameters:** `page` (mặc định `0`, $\ge 0$), `size` (mặc định `20`, trong khoảng `1..100`). Giá trị ngoài phạm vi trả `400 BUSINESS_ERROR`.
+- **Response headers:** `X-Page` (trang hiện tại), `X-Size` (kích thước trang), `X-Has-Next` (`true`/`false` — xác định bằng chiến lược lấy `size + 1` bản ghi để tránh `SELECT COUNT(*)`).
