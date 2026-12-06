@@ -29,8 +29,9 @@ public final class AuthRateLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         for (Endpoint endpoint : ENDPOINTS) {
-            if (!endpoint.matcher().matches(request)) { continue; }
-            // Only the connection's remote address is trusted, never client Forwarded/X-Forwarded-For.
+            if (!endpoint.matcher().matches(request)) { 
+                continue; 
+            }
             var decision = limiter.consume(request.getRemoteAddr(), endpoint.path());
             if (!decision.allowed()) {
                 response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(decision.retryAfterSeconds()));

@@ -9,13 +9,15 @@ import com.example.busbooking.business.service.EmailVerificationService;
 import com.example.busbooking.security.CurrentUserLoader;
 import com.example.busbooking.security.JwtProperties;
 import com.example.busbooking.security.JwtService;
+import com.example.busbooking.security.cache.CurrentUserCacheProperties;
+import com.example.busbooking.security.cache.RedisCurrentUserCache;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import java.time.Clock;
 
 @Configuration
-@EnableConfigurationProperties(JwtProperties.class)
+@EnableConfigurationProperties({JwtProperties.class, CurrentUserCacheProperties.class})
 public class AuthConfig {
     @Bean
     public JwtService jwtService(JwtProperties properties, Clock clock) {
@@ -23,7 +25,9 @@ public class AuthConfig {
     }
 
     @Bean
-    public CurrentUserLoader currentUserLoader(UserRepository users) { return new CurrentUserLoader(users); }
+    public CurrentUserLoader currentUserLoader(UserRepository users, RedisCurrentUserCache cache) {
+        return new CurrentUserLoader(users, cache);
+    }
 
     @Bean
     public AuthService authService(UserRepository users, RoleRepository roles, PasswordHasher passwords,

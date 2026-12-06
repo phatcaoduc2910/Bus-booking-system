@@ -1,6 +1,10 @@
 package com.example.busbooking.data;
 
-import org.junit.jupiter.api.AfterAll;
+import com.example.busbooking.domain.enums.RoleName;
+import com.example.busbooking.domain.enums.UserStatus;
+import com.example.busbooking.security.cache.CachedAuthUser;
+import com.example.busbooking.security.cache.CurrentUserCacheInvalidation;
+import com.example.busbooking.security.cache.RedisCurrentUserCache;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -8,12 +12,10 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContext;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.testcontainers.containers.GenericContainer;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.util.UUID;
@@ -22,31 +24,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-// This fixture owns PostgreSQL and Redis; SMTP is covered by the separate mail smoke test.
 @SpringBootTest(properties = "management.health.mail.enabled=false")
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class RedisInfrastructureIntegrationTest {
-    private static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine")
-            .withExposedPorts(6379);
-
-    @DynamicPropertySource
-    static void redisProperties(DynamicPropertyRegistry registry) {
-        REDIS.start();
-        registry.add("spring.data.redis.host", REDIS::getHost);
-        registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
-    }
-
-    @AfterAll
-    static void stopRedis() {
-        REDIS.stop();
-    }
-
     @Autowired ApplicationContext context;
     @Autowired RedisConnectionFactory connections;
     @Autowired StringRedisTemplate redis;
     @Autowired MockMvc mvc;
+    @Autowired RedisCurrentUserCache authCache;
+    @Autowired CurrentUserCacheInvalidation invalidation;
+    @Autowired PlatformTransactionManager transactions;
 
     @Test
     void sharedInfrastructurePingsAndRoundTripsStringsWithTtl() {
@@ -64,6 +52,35 @@ class RedisInfrastructureIntegrationTest {
             assertThat(redis.getExpire(key)).isBetween(1L, 30L);
         } finally {
             redis.delete(key);
+        }
+    }
+
+    @Test
+    void aCacheFillStartedBeforeCommitCannotRestoreOldPermissions() {
+        long id = Long.MAX_VALUE;
+        var old = new CachedAuthUser(id, "cache@example.com", UserStatus.ACTIVE, true, RoleName.ADMIN);
+        var current = new CachedAuthUser(id, old.email(), old.status(), true, RoleName.USER);
+        String key = "bb:auth:user:" + id;
+        try {
+            var staleReservation = authCache.reserveFill(id).orElseThrow();
+            new TransactionTemplate(transactions).executeWithoutResult(tx -> invalidation.invalidateOnCommit(id));
+            assertThat(redis.hasKey(key)).isFalse();
+            authCache.putIfReserved(old, staleReservation);
+            assertThat(authCache.get(id)).isEmpty();
+
+            String currentReservation = authCache.reserveFill(id).orElseThrow();
+            authCache.putIfReserved(current, currentReservation);
+            authCache.putIfReserved(old, staleReservation);
+            assertThat(authCache.get(id)).contains(current);
+            assertThat(redis.getExpire(key)).isBetween(1L, 300L);
+
+            new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+                invalidation.invalidateOnCommit(id);
+                tx.setRollbackOnly();
+            });
+            assertThat(authCache.get(id)).contains(current);
+        } finally {
+            authCache.evict(id);
         }
     }
 

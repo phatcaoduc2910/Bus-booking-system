@@ -1,2 +1,3 @@
 org.springframework.context.ApplicationContextInitializer=\
-com.example.busbooking.PostgresTestcontainerInitializer
+com.example.busbooking.PostgresTestcontainerInitializer,\
+com.example.busbooking.RedisTestcontainerInitializer

@@ -7,6 +7,7 @@ import com.example.busbooking.business.service.*;
 import com.example.busbooking.domain.enums.*;
 import com.example.busbooking.domain.exception.*;
 import com.example.busbooking.domain.model.User;
+import com.example.busbooking.security.cache.RedisCurrentUserCache;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -43,6 +44,7 @@ class ProfileAndRolesIntegrationTest {
     @Autowired RoleRepository roles;
     @Autowired RoleManagementRepository roleChanges;
     @Autowired JdbcTemplate jdbc;
+    @Autowired RedisCurrentUserCache cache;
     @MockitoBean EmailVerificationSender sender;
     private final Map<String, String> codes = new ConcurrentHashMap<>();
 
@@ -53,7 +55,10 @@ class ProfileAndRolesIntegrationTest {
                 .when(sender).send(anyString(), anyString(), any());
     }
     @AfterEach
-    void cleanup() { jdbc.update("DELETE FROM users WHERE email LIKE 'phase4.%@example.com'"); }
+    void cleanup() {
+        jdbc.queryForList("DELETE FROM users WHERE email LIKE 'phase4.%@example.com' RETURNING id", Long.class)
+                .forEach(cache::evict);
+    }
 
     @Test
     void readsAndUpdatesOwnProfileWithExistingJwtAndMatchingAuthMe() throws Exception {
@@ -138,11 +143,34 @@ class ProfileAndRolesIntegrationTest {
         long target = users.findByEmail(EMPLOYEE).orElseThrow().getId();
         changeRole(employee, target, "ADMIN").andExpect(status().isForbidden());
         admin(employee).andExpect(status().isForbidden());
+        assertThat(cache.get(target).orElseThrow().role()).isEqualTo(RoleName.USER);
         changeRole(root, target, "ADMIN").andExpect(status().isOk()).andExpect(jsonPath("$.role").value("ADMIN"));
+        assertThat(cache.get(target)).isEmpty();
         admin(employee).andExpect(status().isOk());
         changeRole(employee, target, "USER").andExpect(status().isForbidden());
         changeRole(root, target, "USER").andExpect(status().isOk()).andExpect(jsonPath("$.role").value("USER"));
+        assertThat(cache.get(target)).isEmpty();
         admin(employee).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void lockingAndUnlockingAnAccountTakesEffectOnItsWarmJwt() throws Exception {
+        String root = rootToken();
+        String employee = userToken(EMPLOYEE);
+        long id = users.findByEmail(EMPLOYEE).orElseThrow().getId();
+        long rootId = users.findSuperAdmin().orElseThrow().getId();
+        profile(employee).andExpect(status().isOk());
+        assertThat(cache.get(id)).isPresent();
+        changeStatus(employee, id, "INACTIVE").andExpect(status().isForbidden());
+        changeStatus(root, rootId, "INACTIVE").andExpect(status().isForbidden());
+
+        changeStatus(root, id, "INACTIVE").andExpect(status().isNoContent());
+        assertThat(cache.get(id)).isEmpty();
+        profile(employee).andExpect(status().isUnauthorized());
+        assertThat(cache.get(id)).isEmpty();
+
+        changeStatus(root, id, "ACTIVE").andExpect(status().isNoContent());
+        profile(employee).andExpect(status().isOk());
     }
 
     @Test
@@ -293,6 +321,11 @@ class ProfileAndRolesIntegrationTest {
     private ResultActions changeRole(String token, long userId, String role) throws Exception {
         return mvc.perform(put("/api/admin/users/" + userId + "/role").header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(Map.of("role", role))));
+    }
+
+    private ResultActions changeStatus(String token, long userId, String status) throws Exception {
+        return mvc.perform(put("/api/admin/users/" + userId + "/status").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(Map.of("status", status))));
     }
     private ResultActions postJson(String path, Object body) throws Exception {
         return mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(body)));

@@ -1,0 +1,106 @@
+name: bb-ratelimit
+
+x-backend: &backend
+  image: bb-ratelimit-backend:local
+  build:
+    context: .
+    dockerfile: Dockerfile
+  mem_limit: 1g
+  environment:
+    SPRING_PROFILES_ACTIVE: dev
+    DB_URL: jdbc:postgresql://postgres:5432/busbooking_ratelimit
+    DB_USERNAME: busbooking_user
+    DB_PASSWORD: ${RATELIMIT_DB_PASSWORD:?Run python scripts/test-distributed-rate-limit.py --init-env first}
+    REDIS_HOST: redis
+    REDIS_PORT: "6379"
+    SPRING_DATA_REDIS_DATABASE: "0"
+    JWT_SECRET: ${RATELIMIT_JWT_SECRET:?Run the test environment initializer first}
+    EMAIL_OTP_SECRET: ${RATELIMIT_EMAIL_OTP_SECRET:?Run the test environment initializer first}
+    SMTP_HOST: mailpit
+    SMTP_PORT: "1025"
+    SMTP_AUTH: "false"
+    SMTP_STARTTLS: "false"
+    SMTP_FROM: no-reply@busbooking.local
+    BOOTSTRAP_SUPER_ADMIN_ENABLED: "false"
+    API_DOCS_ENABLED: "false"
+    AUTH_RATE_LOGIN_LIMIT: "2"
+    AUTH_RATE_WINDOW_SECONDS: "10"
+    SERVER_FORWARDHEADERSSTRATEGY: native
+    SERVER_TOMCAT_REMOTEIP_REMOTEIPHEADER: X-Forwarded-For
+    SERVER_TOMCAT_REMOTEIP_PROTOCOLHEADER: X-Forwarded-Proto
+    SERVER_TOMCAT_REMOTEIP_INTERNALPROXIES: '172\.30\.250\.10'
+    JAVA_TOOL_OPTIONS: "-Duser.timezone=Asia/Ho_Chi_Minh -XX:MaxRAMPercentage=65"
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    mailpit:
+      condition: service_started
+  healthcheck:
+    test: ["CMD", "curl", "--fail", "--silent", "--show-error", "--max-time", "4", "http://localhost:8085/actuator/health"]
+    interval: 5s
+    timeout: 5s
+    retries: 12
+    start_period: 90s
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: busbooking_ratelimit
+      POSTGRES_USER: busbooking_user
+      POSTGRES_PASSWORD: ${RATELIMIT_DB_PASSWORD:?Run the test environment initializer first}
+    volumes:
+      - ratelimit_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U busbooking_user -d busbooking_ratelimit"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  mailpit:
+    image: axllent/mailpit:v1.27.8
+
+  backend1:
+    <<: *backend
+
+  backend2:
+    <<: *backend
+
+  nginx:
+    image: nginx:1.28-alpine
+    ports:
+      - "127.0.0.1:8087:80"
+    volumes:
+      - ./docker/nginx-ratelimit.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      default:
+        ipv4_address: 172.30.250.10
+    depends_on:
+      backend1:
+        condition: service_healthy
+      backend2:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "4", "-O", "/dev/null", "http://127.0.0.1/nginx-health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  ratelimit_pgdata:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.250.0/24

@@ -3,6 +3,8 @@ package com.example.busbooking.security;
 import com.example.busbooking.business.port.repository.UserRepository;
 import com.example.busbooking.domain.enums.*;
 import com.example.busbooking.domain.model.*;
+import com.example.busbooking.security.cache.CachedAuthUser;
+import com.example.busbooking.security.cache.RedisCurrentUserCache;
 import jakarta.servlet.*;
 import org.junit.jupiter.api.*;
 import org.springframework.mock.web.*;
@@ -21,7 +23,8 @@ import static org.mockito.Mockito.*;
 
 class JwtAuthenticationFilterTest {
     private final UserRepository repository = mock(UserRepository.class);
-    private final CurrentUserLoader loader = new CurrentUserLoader(repository);
+    private final RedisCurrentUserCache cache = mock(RedisCurrentUserCache.class);
+    private final CurrentUserLoader loader = new CurrentUserLoader(repository, cache);
     private final JwtService jwt = new JwtService(properties(), CLOCK);
     private final AtomicInteger denied = new AtomicInteger();
     private final AuthenticationEntryPoint entryPoint = (request, response, failure) -> {
@@ -55,6 +58,19 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
+    void validJwtUsesCachedRoleWithoutDatabaseAccess() throws Exception {
+        when(cache.get(42L)).thenReturn(Optional.of(new CachedAuthUser(42L, "hoang@example.com",
+                UserStatus.ACTIVE, true, RoleName.ADMIN)));
+        filter.doFilter(request("Bearer " + jwt.issue(42L).value()), new MockHttpServletResponse(), (req, res) -> {
+            var authentication = SecurityContextHolder.getContext().getAuthentication();
+            assertThat(authentication.getPrincipal()).isEqualTo(new AuthenticatedPrincipal(42L, "hoang@example.com", RoleName.ADMIN));
+            assertThat(authentication.getAuthorities()).extracting("authority").containsExactly("ROLE_ADMIN");
+        });
+        verifyNoInteractions(repository);
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
+
+    @Test
     void noHeaderOrNonBearerSchemePassesThroughWithoutAuthentication() throws Exception {
         for (String header : new String[] {null, "Basic abc", "Digest abc"}) {
             var called = new AtomicInteger();
@@ -64,7 +80,7 @@ class JwtAuthenticationFilterTest {
             });
             assertThat(called).hasValue(1);
         }
-        verifyNoInteractions(repository);
+        verifyNoInteractions(repository, cache);
     }
 
     @Test
@@ -75,7 +91,7 @@ class JwtAuthenticationFilterTest {
             assertThat(response.getStatus()).isEqualTo(401);
             assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
         }
-        verifyNoInteractions(repository);
+        verifyNoInteractions(repository, cache);
     }
 
     @Test
@@ -85,7 +101,7 @@ class JwtAuthenticationFilterTest {
         var response = new MockHttpServletResponse();
         filter.doFilter(request, response, (req, res) -> { throw new AssertionError("Controller was called"); });
         assertThat(response.getStatus()).isEqualTo(401);
-        verifyNoInteractions(repository);
+        verifyNoInteractions(repository, cache);
     }
 
     @Test
@@ -95,7 +111,7 @@ class JwtAuthenticationFilterTest {
         expiredFilter.doFilter(request("Bearer " + jwt.issue(42L).value()), response,
                 (req, res) -> { throw new AssertionError("Controller was called"); });
         assertThat(response.getStatus()).isEqualTo(401);
-        verifyNoInteractions(repository);
+        verifyNoInteractions(repository, cache);
     }
 
     @Test

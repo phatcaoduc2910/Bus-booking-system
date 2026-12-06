@@ -5,6 +5,7 @@ import com.example.busbooking.business.service.AuthService;
 import com.example.busbooking.data.adapter.UserRepositoryAdapter;
 import com.example.busbooking.domain.exception.EmailDeliveryException;
 import com.example.busbooking.security.*;
+import com.example.busbooking.security.cache.RedisCurrentUserCache;
 import jakarta.servlet.DispatcherType;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,6 +47,7 @@ class AuthHttpIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate jdbc;
     @Autowired JwtService jwt;
+    @Autowired RedisCurrentUserCache cache;
     @Autowired JwtProperties jwtProperties;
     @Autowired FilterChainProxy securityChain;
     @Autowired ApplicationContext context;
@@ -62,7 +64,10 @@ class AuthHttpIntegrationTest {
     }
 
     @AfterEach
-    void cleanup() { jdbc.update("DELETE FROM users WHERE email LIKE 'http.phase3.%@example.com'"); }
+    void cleanup() {
+        jdbc.queryForList("DELETE FROM users WHERE email LIKE 'http.phase3.%@example.com' RETURNING id", Long.class)
+                .forEach(cache::evict);
+    }
 
     @Test
     void registersVerifiesLogsInAndReadsOwnProfileWithoutCreatingSession() throws Exception {
@@ -221,6 +226,7 @@ class AuthHttpIntegrationTest {
         mvc.perform(post("/api/trips").header("Authorization", "Bearer " + token)).andExpect(status().isForbidden());
         mvc.perform(get("/api/not-configured").header("Authorization", "Bearer " + token)).andExpect(status().isForbidden());
         jdbc.update("UPDATE users SET role_id = (SELECT id FROM roles WHERE name = 'ADMIN') WHERE email = ?", EMAIL);
+        cache.evict(jwt.verify(token).userId());
         mvc.perform(get("/api/admin/phase3-check").header("Authorization", "Bearer " + token)).andExpect(status().isOk());
         mvc.perform(get("/api/admin/post-only").header("Authorization", "Bearer " + token))
                 .andExpect(status().isMethodNotAllowed()).andExpect(jsonPath("$.error").value("METHOD_NOT_ALLOWED"));
@@ -311,6 +317,9 @@ class AuthHttpIntegrationTest {
         String token = verifiedToken();
         me(token).andExpect(status().isOk());
         verify(users, times(2)).findById(anyLong()); // JWT loader and current-user query, once each.
+        clearInvocations(users);
+        me(token).andExpect(status().isOk());
+        verify(users).findById(anyLong());
         mvc.perform(get("/api/auth/me")).andExpect(status().isUnauthorized());
     }
 

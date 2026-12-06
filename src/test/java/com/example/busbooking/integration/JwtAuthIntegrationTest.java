@@ -9,6 +9,7 @@ import com.example.busbooking.business.service.EmailVerificationService;
 import com.example.busbooking.domain.enums.RoleName;
 import com.example.busbooking.domain.exception.InvalidCredentialsException;
 import com.example.busbooking.security.*;
+import com.example.busbooking.security.cache.RedisCurrentUserCache;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -34,6 +35,7 @@ class JwtAuthIntegrationTest {
     @Autowired private JwtService jwt;
     @Autowired private TokenProvider tokenProvider;
     @Autowired private CurrentUserLoader loader;
+    @Autowired private RedisCurrentUserCache cache;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ApplicationContext context;
     @MockitoBean private EmailVerificationSender sender;
@@ -50,7 +52,8 @@ class JwtAuthIntegrationTest {
 
     @AfterEach
     void cleanup() {
-        jdbc.update("DELETE FROM users WHERE email LIKE 'jwt.phase2.%@example.com'");
+        jdbc.queryForList("DELETE FROM users WHERE email LIKE 'jwt.phase2.%@example.com' RETURNING id", Long.class)
+                .forEach(cache::evict);
         SecurityContextHolder.clearContext();
     }
 
@@ -68,10 +71,11 @@ class JwtAuthIntegrationTest {
     }
 
     @Test
-    void filterUsesDatabaseIdentityAndAppliesRoleChangesToTheSameToken() throws Exception {
+    void filterLoadsUpdatedRoleAfterEvictingAnIdentityChangedBySql() throws Exception {
         String token = verifiedToken();
         assertThat(authenticate(token).role()).isEqualTo(RoleName.USER);
         jdbc.update("UPDATE users SET role_id = (SELECT id FROM roles WHERE name = 'ADMIN') WHERE email = ?", EMAIL);
+        cache.evict(jwt.verify(token).userId());
         var principal = authenticate(token);
         assertThat(principal.role()).isEqualTo(RoleName.ADMIN);
         assertThat(principal.email()).isEqualTo(EMAIL);

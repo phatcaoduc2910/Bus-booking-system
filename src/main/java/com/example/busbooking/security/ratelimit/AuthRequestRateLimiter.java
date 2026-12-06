@@ -1,55 +1,78 @@
 package com.example.busbooking.security.ratelimit;
 
-import java.time.*;
-import java.util.*;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Objects;
 
 public final class AuthRequestRateLimiter {
-    private final AuthRateLimitProperties properties;
-    private final Clock clock;
-    private final Map<Key, Window> windows = new HashMap<>();
-    private Instant nextCleanup = Instant.MIN;
+    private static final String KEY_PREFIX = "bb:ratelimit:";
+    private static final DefaultRedisScript<Long> CONSUME_SCRIPT =
+            new DefaultRedisScript<>("""
+                    local current = redis.call('GET', KEYS[1])
+                    local quota = tonumber(ARGV[1])
+                    local windowMillis = tonumber(ARGV[2])
 
-    public AuthRequestRateLimiter(AuthRateLimitProperties properties, Clock clock) {
+                    if not current then
+                        redis.call('SET', KEYS[1], 1, 'PX', windowMillis)
+                        return 0
+                    end
+
+                    local ttl = redis.call('PTTL', KEYS[1])
+                    if ttl < 0 then
+                        return -1
+                    end
+
+                    if tonumber(current) >= quota then
+                        return math.max(1, ttl)
+                    end
+
+                    redis.call('INCR', KEYS[1])
+                    return 0
+                    """, Long.class);
+
+    private final AuthRateLimitProperties properties;
+    private final StringRedisTemplate redis;
+    private final long windowMillis;
+
+    public AuthRequestRateLimiter(AuthRateLimitProperties properties, StringRedisTemplate redis) {
         properties.validate();
         this.properties = properties;
-        this.clock = clock;
+        this.redis = Objects.requireNonNull(redis);
+        this.windowMillis =
+                Duration.ofSeconds(properties.getWindowSeconds()).toMillis();
     }
 
-    public synchronized Decision consume(String remoteAddress, String path) {
+    public Decision consume(String remoteAddress, String path) {
         int quota = properties.quota(path);
-        if (quota == 0) { return new Decision(true, 0); }
-        Instant now = clock.instant();
-        if (!now.isBefore(nextCleanup)) {
-            windows.values().removeIf(window -> !now.isBefore(window.endsAt));
-            nextCleanup = now.plusSeconds(properties.getWindowSeconds());
-        }
-        Key key = new Key(Objects.requireNonNullElse(remoteAddress, "unknown"), path);
-        Window window = windows.get(key);
-        if (window != null && !now.isBefore(window.endsAt)) {
-            windows.remove(key);
-            window = null;
-        }
-        if (window == null) {
-            if (windows.size() >= properties.getMaxKeys()) {
-                return new Decision(false, retryAfter(now, nextCleanup));
-            }
-            windows.put(key, new Window(now.plusSeconds(properties.getWindowSeconds())));
+        if (quota == 0) {
             return new Decision(true, 0);
         }
-        if (window.count >= quota) { return new Decision(false, retryAfter(now, window.endsAt)); }
-        window.count++;
-        return new Decision(true, 0);
-    }
 
-    private long retryAfter(Instant now, Instant end) {
-        return Math.max(1, (Duration.between(now, end).toMillis() + 999) / 1000);
+        String ip = Objects.requireNonNullElse(remoteAddress, "unknown");
+        String key = KEY_PREFIX + path + ":" + ip;
+
+        Long retryMillis = redis.execute(
+                CONSUME_SCRIPT,
+                List.of(key),
+                Integer.toString(quota),
+                Long.toString(windowMillis)
+        );
+
+        if (retryMillis == null || retryMillis < 0) {
+            throw new IllegalStateException(
+                    "Redis rate limiter returned an invalid result");
+        }
+
+        if (retryMillis == 0) {
+            return new Decision(true, 0);
+        }
+
+        long retrySeconds = Math.max(1, (retryMillis + 999) / 1000);
+        return new Decision(false, retrySeconds);
     }
 
     public record Decision(boolean allowed, long retryAfterSeconds) { }
-    private record Key(String address, String path) { }
-    private static final class Window {
-        private final Instant endsAt;
-        private int count = 1;
-        private Window(Instant endsAt) { this.endsAt = endsAt; }
-    }
 }

@@ -6,7 +6,6 @@ import java.util.Set;
 @ConfigurationProperties(prefix = "auth.rate-limit")
 public class AuthRateLimitProperties {
     private long windowSeconds = 60;
-    private int maxKeys = 10_000;
     private int registerLimit = 5;
     private int loginLimit = 10;
     private int verifyLimit = 20;
@@ -14,9 +13,6 @@ public class AuthRateLimitProperties {
 
     public long getWindowSeconds() { return windowSeconds; }
     public void setWindowSeconds(long value) { windowSeconds = value; }
-    public int getMaxKeys() { return maxKeys; }
-    public void setMaxKeys(int value) { maxKeys = value; }
-    public int getRegisterLimit() { return registerLimit; }
     public void setRegisterLimit(int value) { registerLimit = value; }
     public int getLoginLimit() { return loginLimit; }
     public void setLoginLimit(int value) { loginLimit = value; }
@@ -35,12 +31,14 @@ public class AuthRateLimitProperties {
         };
     }
 
-    public void validate() {
-        if (windowSeconds < 1 || windowSeconds > 86400 || maxKeys < 1 || maxKeys > 100_000
-                || registerLimit < 1 || loginLimit < 1 || verifyLimit < 1 || resendLimit < 1
+   public void validate() {
+        if (windowSeconds < 1 || windowSeconds > 86400
+                || registerLimit < 1 || loginLimit < 1
+                || verifyLimit < 1 || resendLimit < 1
                 || registerLimit > 1_000_000 || loginLimit > 1_000_000
                 || verifyLimit > 1_000_000 || resendLimit > 1_000_000) {
-            throw new IllegalStateException("Invalid auth rate limit configuration");
+            throw new IllegalStateException(
+                    "Invalid auth rate limit configuration");
         }
     }
 }

@@ -15,11 +15,8 @@ public class RoleManagementService {
     }
 
     public AuthenticatedUser changeRole(Long actorId, Long targetId, RoleName role) {
-        if (actorId == null || actorId <= 0) { throw new InvalidCredentialsException(); }
-        User actor = users.findById(actorId).orElseThrow(InvalidCredentialsException::new);
-        if (actor.getStatus() != UserStatus.ACTIVE || !actor.isEmailVerified()) { throw new InvalidCredentialsException(); }
-        if (actor.getRole().getName() != RoleName.SUPER_ADMIN) { throw new ForbiddenOperationException(); }
-        if (targetId == null || targetId <= 0) { throw new InvalidAuthInputException("userId", "A positive user ID is required"); }
+        requireSuperAdmin(actorId);
+        requireTargetId(targetId);
         if (role != RoleName.USER && role != RoleName.ADMIN) {
             throw new InvalidAuthInputException("role", "Only USER or ADMIN can be assigned");
         }
@@ -30,5 +27,23 @@ public class RoleManagementService {
         }
         // Adapter rechecks both accounts with row locks before changing only role_id.
         return AuthenticatedUser.from(roles.changeRole(actorId, targetId, role));
+    }
+
+    public void changeStatus(Long actorId, Long targetId, UserStatus status) {
+        requireSuperAdmin(actorId);
+        requireTargetId(targetId);
+        if (status == null) { throw new InvalidAuthInputException("status", "Account status is required"); }
+        roles.changeStatus(actorId, targetId, status);
+    }
+
+    private void requireSuperAdmin(Long actorId) {
+        if (actorId == null || actorId <= 0) { throw new InvalidCredentialsException(); }
+        User actor = users.findById(actorId).orElseThrow(InvalidCredentialsException::new);
+        if (actor.getStatus() != UserStatus.ACTIVE || !actor.isEmailVerified()) { throw new InvalidCredentialsException(); }
+        if (actor.getRole().getName() != RoleName.SUPER_ADMIN) { throw new ForbiddenOperationException(); }
+    }
+
+    private void requireTargetId(Long targetId) {
+        if (targetId == null || targetId <= 0) { throw new InvalidAuthInputException("userId", "A positive user ID is required"); }
     }
 }

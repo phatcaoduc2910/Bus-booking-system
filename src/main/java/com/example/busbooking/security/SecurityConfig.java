@@ -14,15 +14,17 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.security.web.context.NullSecurityContextRepository;
 import org.springframework.web.cors.*;
 import org.springframework.web.filter.CorsFilter;
-import java.time.Clock;
 import java.util.*;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 @Configuration
 @EnableConfigurationProperties(AuthRateLimitProperties.class)
 public class SecurityConfig {
     @Bean
-    public AuthRequestRateLimiter authRequestRateLimiter(AuthRateLimitProperties properties, Clock clock) {
-        return new AuthRequestRateLimiter(properties, clock);
+    public AuthRequestRateLimiter authRequestRateLimiter(
+            AuthRateLimitProperties properties,
+            StringRedisTemplate redis) {
+        return new AuthRequestRateLimiter(properties, redis);
     }
 
     @Bean
@@ -76,7 +78,8 @@ public class SecurityConfig {
                     access.requestMatchers(HttpMethod.POST, "/api/bookings").hasRole("USER");
                     access.requestMatchers(HttpMethod.GET, "/api/bookings/{id}").hasAnyRole("USER", "ADMIN", "SUPER_ADMIN");
                     access.requestMatchers(HttpMethod.DELETE, "/api/bookings/{id}").hasAnyRole("USER", "ADMIN", "SUPER_ADMIN");
-                    access.requestMatchers("/api/admin/users/{userId}/role").hasRole("SUPER_ADMIN");
+                    access.requestMatchers("/api/admin/users/{userId}/role", "/api/admin/users/{userId}/status")
+                            .hasRole("SUPER_ADMIN");
                     access.requestMatchers("/api/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN");
                     if (docsEnabled) {
                         access.requestMatchers(HttpMethod.GET, "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs", "/v3/api-docs/**").permitAll();
