@@ -74,6 +74,13 @@ services:
       mailpit:
         condition: service_started
 
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "--max-time", "4", "http://localhost:8085/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
   mailpit:
     image: axllent/mailpit:latest
     container_name: busbooking-docker-mailpit
