@@ -1,6 +1,6 @@
 package com.example.busbooking.data.cache;
 
-import com.example.busbooking.business.port.repository.LocationRepository;
+import com.example.busbooking.data.adapter.LocationRepositoryAdapter;
 import com.example.busbooking.domain.model.Location;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,7 +21,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ActiveProfiles("test")
 class LocationSearchFilterDatabaseTest {
 
-    @Autowired private LocationRepository locations;
+    // The SQL adapter itself, not the Redis decorator, so both sides of the comparison hit the database.
+    @Autowired private LocationRepositoryAdapter locations;
     @Autowired private JdbcTemplate jdbc;
 
     @BeforeEach
