@@ -89,6 +89,8 @@ Khi kết nối database thành công, **Flyway kiểm tra/áp dụng các migra
 
 - Tài liệu api đầy đủ: [thiết kế API](docs/04-api-design.md); Swagger cung cấp đặc tả tại `http://localhost:8085/v3/api-docs` khi backend chạy và docs được bật.
 - **File api json:** [api json file](docs/openapi.json)
+- **Gửi lại đặt vé an toàn:** `POST /api/bookings` nhận header tùy chọn `Idempotency-Key`. Gửi lại cùng key và cùng body sẽ nhận lại đúng vé cũ kèm `Idempotent-Replayed: true`, không trừ ghế lần hai. Chi tiết và các mã lỗi `409`/`422` xem [4.3.4](docs/04-api-design.md#434-booking).
+- **Cache Redis:** `GET /api/locations` và `GET /api/trips` được cache, số ghế và trạng thái chuyến luôn đọc mới từ database. Tắt bằng `APP_CACHE_ENABLED=false`, chỉnh thời gian sống bằng `APP_CACHE_TTL` (mặc định `10m`). Xem [Running Guide 6.9](docs/06-running-guide.md#cache-đọc-và-idempotency-key).
 
 - **Kiểm thử tự động:** JUnit/Mockito và integration test; chạy `.\mvnw.cmd test` sau khi cấu hình **database test riêng** như Running Guide.
 - **Load test Pha 1 (Kaggle CPU, Locust):** tại 20 người dùng ảo, snapshot CSV ghi GET **2.834 request / 48,01 RPS**, POST **2.789 / 47,21 RPS**; console cuối lượt ghi tương ứng **2.864 / 48,05 RPS** và **2.816 / 47,16 RPS**. Cả hai nguồn ghi 0 lỗi; nguyên nhân chênh lệch và mốc thống kê chuẩn **chưa xác minh**. Đây là *baseline thử nghiệm*, không phải giới hạn hiệu năng của hệ thống. Xem [kết quả kiểm thử tải](load-tests/README.md).
@@ -111,8 +113,8 @@ Khi kết nối database thành công, **Flyway kiểm tra/áp dụng các migra
 ### Gợi ý cải tiến cho Pha 2
 
 - **PostgreSQL và tìm kiếm chuyến xe:** Chặng 0 đã thêm phân trang `page`/`size` cho tìm chuyến, mặc định 20 và tối đa 100 kết quả/trang. Một số index tăng tốc đã được hoãn ở V16; nên phân tích bằng `EXPLAIN ANALYZE` trên dữ liệu đại diện để chọn index phù hợp. Xem [hợp đồng bàn giao Chặng 0](docs/06-running-guide.md#69-nền-tảng-chặng-0-và-bàn-giao-cho-nhóm).
-- **Booking đồng thời:** Pha 1 đã có transaction, khóa bi quan và cập nhật ghế có điều kiện; khi tải lớn, cần đo thời gian chờ khóa để tối ưu thời gian giữ khóa, timeout và connection pool. Cân nhắc cơ chế idempotency để tránh tạo booking lặp khi client gửi lại yêu cầu.
-- **Redis Cache cho API đọc:** Các lượt đọc lặp lại có thể làm tăng tải PostgreSQL; cân nhắc cache địa điểm và kết quả tìm chuyến với TTL, cơ chế vô hiệu hóa khi dữ liệu thay đổi. Số ghế khi đặt vé vẫn phải được kiểm tra và cập nhật tại database trong transaction.
+- **Booking đồng thời:** Pha 1 đã có transaction, khóa bi quan và cập nhật ghế có điều kiện; khi tải lớn, cần đo thời gian chờ khóa để tối ưu thời gian giữ khóa, timeout và connection pool. **Đã làm:** `Idempotency-Key` cho `POST /api/bookings` để client gửi lại không tạo booking lặp (migration V18).
+- **Redis Cache cho API đọc:** **Đã làm:** cache địa điểm và trang kết quả tìm chuyến, có TTL và vô hiệu hóa sau khi transaction ghi commit. Số ghế và trạng thái chuyến vẫn đọc từ database; khi đặt vé, số ghế vẫn được kiểm tra và cập nhật tại database trong transaction.
 - **Monitoring và logging:** Bổ sung metric độ trễ API, lỗi, connection pool và thời gian chờ khóa để hỗ trợ phát hiện điểm nghẽn. Chuẩn hóa log có mã liên kết request và cảnh báo, đồng thời che thông tin nhạy cảm.
 - **Mở rộng, Docker và CI/CD:** Trên nền Dockerfile/Compose hiện có, chuẩn hóa cấu hình triển khai, bổ sung health check cho backend và pipeline kiểm thử, build image, triển khai. Trước khi chạy nhiều backend instance, cần đưa bộ đếm rate limit đang lưu trong bộ nhớ sang cơ chế dùng chung.
 - **Kiểm thử tải và bảo mật:** Mở rộng baseline Locust bằng dữ liệu lớn hơn, nhiều tài khoản, tải hỗn hợp đọc/ghi và tranh chấp trên cùng chuyến, kết hợp kiểm tra tính nhất quán ghế. Bổ sung kiểm thử bảo mật tự động và quét dependency để mở rộng độ bao phủ cho JWT, OTP, phân quyền và rate limit đã có.

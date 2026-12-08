@@ -213,7 +213,7 @@ Baseline hiệu năng GET Trip / POST Booking Pha 1 trên Kaggle CPU, script Loc
 
 `pom.xml` bổ sung Spring Data Redis, Actuator và Micrometer Prometheus; phiên bản do Spring Boot quản lý. `application.properties` đọc `REDIS_HOST`/`REDIS_PORT`, mặc định `localhost:6379`. Compose truyền `REDIS_HOST=redis`, `REDIS_PORT=6379` và đợi Redis healthy trước khi khởi động backend.
 
-Spring Boot tự tạo `RedisConnectionFactory` và `StringRedisTemplate` ([tài liệu Spring Boot 4.0](https://docs.spring.io/spring-boot/4.0/reference/data/nosql.html#data.nosql.redis.connecting)). Các adapter của Khánh và những thành viên khác inject cùng các bean này qua constructor; không tự tạo thêm connection factory/template. Các kiểu Spring Redis nằm ở tầng ngoài; port trong `business` tiếp tục dùng Java thuần. Chặng 0 cung cấp kết nối, chưa triển khai cache hay xử lý idempotency.
+Spring Boot tự tạo `RedisConnectionFactory` và `StringRedisTemplate` ([tài liệu Spring Boot 4.0](https://docs.spring.io/spring-boot/4.0/reference/data/nosql.html#data.nosql.redis.connecting)). Các adapter của Khánh và những thành viên khác inject cùng các bean này qua constructor; không tự tạo thêm connection factory/template. Các kiểu Spring Redis nằm ở tầng ngoài; port trong `business` tiếp tục dùng Java thuần. Chặng 0 chỉ cung cấp kết nối; cache và idempotency được thêm sau, xem mục [Cache đọc và Idempotency-Key](#cache-đọc-và-idempotency-key).
 
 ```powershell
 # Cần .env đã điền các biến bắt buộc của Compose.
@@ -228,11 +228,28 @@ Invoke-RestMethod http://localhost:8086/actuator/health
 
 Nếu backend chạy bằng Maven/IDE, dùng cổng `8085` và đặt `REDIS_HOST=localhost`; `REDIS_PORT` phải khớp cổng host của Redis. `/actuator/prometheus` yêu cầu JWT của `ADMIN` hoặc `SUPER_ADMIN`. Health công khai chỉ trả trạng thái tổng quát. Health cũng kiểm tra SMTP: nếu Redis đã `PONG` nhưng HTTP trả `503`, kiểm tra SMTP và lưu ý override host trong phần 6.4. Riêng fixture Redis của integration test tắt mail health vì không khởi động SMTP.
 
+### Cache đọc và Idempotency-Key
+
+Backend dùng Redis cho hai việc: cache `GET /api/locations` và `GET /api/trips`, và cache user khi xác thực JWT. Bảng `booking_idempotency_keys` (migration V18) lưu `Idempotency-Key` của `POST /api/bookings` trong PostgreSQL, không phải trong Redis. Hợp đồng HTTP xem [4.3.4](04-api-design.md#434-booking).
+
+| Biến môi trường | Mặc định | Ý nghĩa |
+|---|---|---|
+| `APP_CACHE_ENABLED` | `true` | `false` tắt cache locations/trips, mọi request đọc thẳng database. Dùng để đo có/không cache trên cùng một bản build |
+| `APP_CACHE_TTL` | `10m` | Thời gian sống của mọi key cache; cũng là thời gian tối đa dữ liệu ghi thẳng vào database (không qua API) chưa hiện ra |
+
+Key Redis của phần này: `bb:cache:trips:ver` (số phiên bản, tăng sau mỗi lần ghi catalog đã commit), `bb:cache:locations:all` và `bb:cache:trips:{ver}:{origin}:{dest}:{date}:{page}:{size}`. Sau khi seed dữ liệu thẳng vào database, xóa cache để không phải đợi hết TTL:
+
+```powershell
+docker compose exec redis redis-cli DEL bb:cache:trips:ver bb:cache:locations:all
+```
+
+Job dọn `Idempotency-Key` hết hạn (quá 24 giờ) chạy mỗi 30 phút, đổi bằng `booking.idempotency.cleanup-interval` (ví dụ `PT10M`). Chạy nhiều backend thì mỗi node đều dọn; việc này an toàn vì chỉ xóa dòng đã hết hạn.
+
 ### Hợp đồng phân trang để Dũng và Khánh đối chiếu
 
 Port và service nhận `(Long originId, Long destinationId, LocalDate departureDate, int page, int size)` và trả `List<Trip>`. `page` bắt đầu từ 0, HTTP mặc định `page=0&size=20`, `size` từ 1 đến 100. Thứ tự cố định `departureTime ASC, id ASC`; ngày khởi hành dùng khoảng `[00:00 ngày chọn, 00:00 ngày kế tiếp)`. Trang vượt dữ liệu trả danh sách rỗng. `PageRequest`/`Pageable` chỉ nằm ở tầng `data`.
 
-HTTP vẫn trả mảng JSON, có `X-Page` và `X-Size`. CORS cho phép `Authorization`, `Content-Type`, `Idempotency-Key`; expose `Retry-After`, `X-Page`, `X-Size`, `X-Has-Next`, `Idempotent-Replayed`. Hai header cuối được chuẩn bị cho phần tiếp theo; Chặng 0 chưa tính `hasNext` hoặc replay booking. Không suy ra `hasNext` chỉ bằng việc trang có đủ `size` phần tử. Khi làm cache, cần đưa cả `page` và `size` vào cache key.
+HTTP vẫn trả mảng JSON, có `X-Page` và `X-Size`. CORS cho phép `Authorization`, `Content-Type`, `Idempotency-Key`; expose `Retry-After`, `X-Page`, `X-Size`, `X-Has-Next`, `Idempotent-Replayed`. Ở Chặng 0 hai header cuối mới được expose; nay `X-Has-Next` và replay booking đều đã có. Không suy ra `hasNext` chỉ bằng việc trang có đủ `size` phần tử. Khi làm cache, cần đưa cả `page` và `size` vào cache key.
 
 Đây là hợp đồng hiện thực trong source để nhóm review; cần Dũng và Khánh xác nhận trước khi coi là đã thống nhất giữa các thành viên.
 

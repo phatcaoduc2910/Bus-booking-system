@@ -60,7 +60,7 @@ Các mã HTTP thường gặp: `200` (đọc/cập nhật/hủy mềm thành cô
 
 `GET /api/trips` nhận các bộ lọc `originId`, `destinationId`, `departureDate` và thêm `page` (mặc định 0), `size` (mặc định 20, từ 1 đến 100). `page < 0` hoặc `size` ngoài khoảng trả `400`. Kết quả vẫn là mảng `TripResponse`, tối đa `size` phần tử, sắp xếp `departureTime ASC, id ASC`. Trang vượt dữ liệu trả mảng rỗng.
 
-Response có `X-Page`, `X-Size`. CORS cho phép thêm request header `Idempotency-Key` và expose `Retry-After`, `X-Page`, `X-Size`, `X-Has-Next`, `Idempotent-Replayed`. Việc expose hai header cuối chỉ chuẩn bị cho triển khai tiếp theo, chưa có xử lý replay hoặc tính `hasNext` trong Chặng 0.
+Response có `X-Page`, `X-Size`. CORS cho phép thêm request header `Idempotency-Key` và expose `Retry-After`, `X-Page`, `X-Size`, `X-Has-Next`, `Idempotent-Replayed`. Ở Chặng 0 hai header cuối mới chỉ được expose; nay `X-Has-Next` đã có (mục 4.6) và replay booking được mô tả ở mục 4.3.4.
 
 Port `TripRepository.search(originId, destinationId, departureDate, int page, int size)` trả `List<Trip>` thuần Java. Tầng `data` chuyển sang `PageRequest`/`Pageable`; không truyền kiểu Spring qua port. Xem hướng dẫn kiểm tra/bàn giao tại [6.9](06-running-guide.md#69-nền-tảng-chặng-0-và-bàn-giao-cho-nhóm).
 
@@ -138,6 +138,8 @@ GET /api/trips?originId=1&destinationId=2&departureDate=2026-11-10
 
 Dữ liệu trả về có thể chứa điểm đi/đến, thời điểm khởi hành, giá, ghế còn lại, phương tiện, nhà xe và trạng thái; **tên trường và cấu trúc lồng nhau theo `TripResponse` thực tế trong OpenAPI**. Tài liệu cũ có các ví dụ `TripResponse` không đồng nhất giữa list/detail, nên không coi các ví dụ đó là schema chính thức.
 
+**Cache đọc (Redis):** `GET /api/locations` và `GET /api/trips` được cache ở tầng `data`, không đổi hợp đồng HTTP. Số ghế còn lại và trạng thái chuyến luôn được đọc lại từ database, nên đặt/hủy vé hiện ngay. Thay đổi Location, Route, Vehicle, Operator hoặc Trip qua API sẽ làm mới cache sau khi transaction commit. Dữ liệu ghi thẳng vào database (không qua API) có thể chưa hiện cho tới khi key hết hạn (`APP_CACHE_TTL`, mặc định 10 phút). Redis lỗi thì request đọc thẳng database. Cấu hình xem [6.9](06-running-guide.md#cache-đọc-và-idempotency-key).
+
 ### 4.3.4. Booking
 
 | API | Ý nghĩa | Quy tắc chính |
@@ -166,6 +168,20 @@ Authorization: Bearer <token>
 Tạo thành công: `201 Created`, response chứa thông tin Booking (mã Booking, chuyến xe, số lượng, giá, trạng thái, thời điểm đặt). Booking đã hủy có trạng thái `CANCELLED`; các Booking hợp lệ mới được tạo có trạng thái `CONFIRMED` theo hợp đồng hiện tại.
 
 **Tính nhất quán:** `BookingService` mở giao dịch qua port `TransactionRunner`, được thực thi bởi adapter Spring ở tầng `data`; tạo Booking khóa Trip bằng `PESSIMISTIC_WRITE`, giảm ghế bằng update có điều kiện không âm rồi lưu Booking. Hủy khóa Booking rồi Trip, kiểm tra capacity, hoàn ghế rồi đổi trạng thái. Hết ghế trả `409 INSUFFICIENT_SEATS`; Trip không `SCHEDULED`, hủy lặp hoặc không thể hoàn ghế trả `400 BUSINESS_ERROR`. Không coi mọi `409` là sự cố hạ tầng.
+
+**Idempotency-Key (tùy chọn):** client gửi kèm header `Idempotency-Key` (1 đến 255 ký tự, nên dùng UUID) để gửi lại an toàn khi mạng timeout. Key gắn với từng user và được nhớ trong 24 giờ.
+
+| Tình huống | Kết quả |
+|---|---|
+| Không gửi header | Như trước: tạo Booking mới mỗi lần gọi |
+| Lần đầu với key | `201`, tạo Booking |
+| Gửi lại cùng key, cùng body, lần đầu đã xong | `201`, trả **đúng body của lần đầu** (kể cả khi Booking đã bị hủy sau đó), thêm header `Idempotent-Replayed: true`; không trừ ghế lần hai |
+| Gửi lại cùng key khi lần đầu còn đang chạy | `409 IDEMPOTENCY_IN_PROGRESS`; client thử lại sau |
+| Cùng key, khác body | `422 IDEMPOTENCY_KEY_PAYLOAD_MISMATCH` |
+| Key rỗng hoặc dài hơn 255 ký tự | `400 VALIDATION_ERROR` |
+| Lần đầu lỗi (ví dụ hết ghế) | Trả lỗi như thường; key được nhả ra, gửi lại cùng key sẽ thử đặt lại |
+
+Body được so bằng SHA-256 của các trường nghiệp vụ (`tripId`, `passengerName`, `passengerPhone`, `quantity`), không phải chuỗi JSON thô, nên đổi thứ tự trường hay khoảng trắng vẫn coi là cùng body. Nếu lần đầu bị treo quá 60 giây, lần gửi lại được phép chạy thay; lần cũ nếu chạy tiếp sẽ bị rollback khi ghi kết quả, nên không sinh hai vé. Key hết hạn được dọn mỗi 30 phút. Nhiều request cùng key đến đồng thời: đúng một request tạo vé, các request còn lại nhận `409` hoặc bản replay của cùng vé đó.
 
 ### 4.3.5. Role Management
 
@@ -279,11 +295,12 @@ Biển số được chuẩn hóa, là duy nhất; sức chứa phải hợp l�
 
 | HTTP | Tình huống |
 |---:|---|
-| 400 | Request/validation sai, enum/thời gian không hợp lệ; `BUSINESS_ERROR` khi đặt Trip không `SCHEDULED`, hủy Booking lặp hoặc không thể hoàn ghế |
+| 400 | Request/validation sai (kể cả `Idempotency-Key` rỗng hoặc quá 255 ký tự), enum/thời gian không hợp lệ; `BUSINESS_ERROR` khi đặt Trip không `SCHEDULED`, hủy Booking lặp hoặc không thể hoàn ghế |
 | 401 | Thiếu/không hợp lệ JWT; thông tin đăng nhập không hợp lệ |
 | 403 | Không đủ vai trò hoặc bị từ chối quyền sở hữu |
 | 404 | Tài nguyên không tồn tại |
-| 409 | Trùng định danh; `TRIP_CONFLICT` khi cập nhật/hủy Trip trái điều kiện; `INSUFFICIENT_SEATS` khi hết ghế; `ACCOUNT_NOT_ELIGIBLE` khi nâng role không đủ điều kiện |
+| 409 | Trùng định danh; `TRIP_CONFLICT` khi cập nhật/hủy Trip trái điều kiện; `INSUFFICIENT_SEATS` khi hết ghế; `IDEMPOTENCY_IN_PROGRESS` khi request đầu cùng `Idempotency-Key` còn đang chạy; `ACCOUNT_NOT_ELIGIBLE` khi nâng role không đủ điều kiện |
+| 422 | `IDEMPOTENCY_KEY_PAYLOAD_MISMATCH`: `Idempotency-Key` đã dùng với body khác |
 | 429 | Vượt rate limit xác thực hoặc OTP |
 | 503 | Email delivery tạm không khả dụng |
 

@@ -52,6 +52,8 @@ services:
 
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      APP_CACHE_ENABLED: ${APP_CACHE_ENABLED:-true}
+      APP_CACHE_TTL: ${APP_CACHE_TTL:-10m}
 
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET_required}
       EMAIL_OTP_SECRET: ${EMAIL_OTP_SECRET:?EMAIL_OTP_SECRET_required}
