@@ -5,7 +5,9 @@ import com.example.busbooking.api.dto.booking.BookingHistoryResponse;
 import com.example.busbooking.api.dto.booking.BookingRequest;
 import com.example.busbooking.api.dto.booking.BookingResponse;
 import com.example.busbooking.api.mapper.BookingDtoMapper;
+import com.example.busbooking.business.result.IdempotentBookingResult;
 import com.example.busbooking.business.service.BookingService;
+import com.example.busbooking.business.service.IdempotentBookingService;
 import com.example.busbooking.domain.exception.ForbiddenOperationException;
 import com.example.busbooking.domain.model.Booking;
 import com.example.busbooking.domain.model.PageSlice;
@@ -32,6 +34,9 @@ class BookingControllerTest {
     private BookingService bookingService;
 
     @Mock
+    private IdempotentBookingService idempotentBookingService;
+
+    @Mock
     private BookingDtoMapper mapper;
 
     @InjectMocks
@@ -55,16 +60,34 @@ class BookingControllerTest {
         when(request.passengerName()).thenReturn("Nguyen Van A");
         when(request.passengerPhone()).thenReturn("0901234567");
         when(request.quantity()).thenReturn(2);
-        when(bookingService.create(7L, 15L, "Nguyen Van A", "0901234567", 2))
-                .thenReturn(booking);
+        when(idempotentBookingService.create(7L, null, 15L, "Nguyen Van A", "0901234567", 2))
+                .thenReturn(new IdempotentBookingResult(booking, false));
         when(mapper.toResponse(booking)).thenReturn(response);
 
-        ResponseEntity<BookingResponse> result = bookingController.create(request, auth);
+        ResponseEntity<BookingResponse> result = bookingController.create(request, null, auth);
 
         assertEquals(HttpStatus.CREATED, result.getStatusCode());
         assertSame(response, result.getBody());
-        verify(bookingService).create(7L, 15L, "Nguyen Van A", "0901234567", 2);
+        assertNull(result.getHeaders().getFirst("Idempotent-Replayed"));
+        verify(idempotentBookingService).create(7L, null, 15L, "Nguyen Van A", "0901234567", 2);
         verify(mapper).toResponse(booking);
+    }
+
+    @Test
+    void create_replayedKey_shouldReturn201WithReplayedHeader() {
+        BookingRequest request = new BookingRequest(15L, "Nguyen Van A", "0901234567", 2);
+        Booking booking = mock(Booking.class);
+        BookingResponse response = mock(BookingResponse.class);
+        when(idempotentBookingService.create(7L, "key-1", 15L, "Nguyen Van A", "0901234567", 2))
+                .thenReturn(new IdempotentBookingResult(booking, true));
+        when(mapper.toResponse(booking)).thenReturn(response);
+
+        ResponseEntity<BookingResponse> result =
+                bookingController.create(request, "key-1", authentication("7", "ROLE_USER"));
+
+        assertEquals(HttpStatus.CREATED, result.getStatusCode());
+        assertSame(response, result.getBody());
+        assertEquals("true", result.getHeaders().getFirst("Idempotent-Replayed"));
     }
 
     @Test
@@ -144,11 +167,11 @@ class BookingControllerTest {
 
         ForbiddenOperationException exception = assertThrows(
                 ForbiddenOperationException.class,
-                () -> bookingController.create(request, auth)
+                () -> bookingController.create(request, null, auth)
         );
 
         assertEquals("Authentication is required", exception.getMessage());
-        verifyNoInteractions(bookingService, mapper);
+        verifyNoInteractions(bookingService, idempotentBookingService, mapper);
     }
 
     @Test

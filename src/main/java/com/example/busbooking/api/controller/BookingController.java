@@ -2,7 +2,9 @@ package com.example.busbooking.api.controller;
 
 import com.example.busbooking.api.dto.booking.*;
 import com.example.busbooking.api.mapper.BookingDtoMapper;
+import com.example.busbooking.business.result.IdempotentBookingResult;
 import com.example.busbooking.business.service.BookingService;
+import com.example.busbooking.business.service.IdempotentBookingService;
 import com.example.busbooking.domain.exception.ForbiddenOperationException;
 import com.example.busbooking.domain.model.Booking;
 import com.example.busbooking.domain.model.PageSlice;
@@ -18,20 +20,33 @@ import java.util.List;
 @RequestMapping("/api")
 @SecurityRequirement(name = "bearerAuth")
 public class BookingController {
+    static final String IDEMPOTENCY_KEY = "Idempotency-Key";
+    static final String IDEMPOTENT_REPLAYED = "Idempotent-Replayed";
+
     private final BookingService bookingService;
+    private final IdempotentBookingService idempotentBookingService;
     private final BookingDtoMapper mapper;
 
-    public BookingController(BookingService bookingService, BookingDtoMapper mapper) {
+    public BookingController(BookingService bookingService, IdempotentBookingService idempotentBookingService,
+                             BookingDtoMapper mapper) {
         this.bookingService = bookingService;
+        this.idempotentBookingService = idempotentBookingService;
         this.mapper = mapper;
     }
 
     @PostMapping("/bookings")
     public ResponseEntity<BookingResponse> create(@Valid @RequestBody BookingRequest request,
+                                                   @RequestHeader(name = IDEMPOTENCY_KEY, required = false)
+                                                   String idempotencyKey,
                                                    Authentication authentication) {
         Long userId = userId(authentication);
-        return ResponseEntity.status(201).body(mapper.toResponse(bookingService.create(
-                userId, request.tripId(), request.passengerName(), request.passengerPhone(), request.quantity())));
+        IdempotentBookingResult result = idempotentBookingService.create(userId, idempotencyKey,
+                request.tripId(), request.passengerName(), request.passengerPhone(), request.quantity());
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(201);
+        if (result.replayed()) {
+            response.header(IDEMPOTENT_REPLAYED, "true");
+        }
+        return response.body(mapper.toResponse(result.booking()));
     }
 
     @GetMapping("/bookings/{bookingId}")
