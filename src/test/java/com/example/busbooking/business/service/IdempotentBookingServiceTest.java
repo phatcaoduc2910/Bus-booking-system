@@ -205,7 +205,7 @@ class IdempotentBookingServiceTest {
         RuntimeException failure;
 
         FakeBookingService(FakeTransactionRunner tx) {
-            super(null, null);
+            super(null, null, null);
             this.tx = tx;
         }
 
