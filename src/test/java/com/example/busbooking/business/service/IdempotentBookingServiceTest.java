@@ -8,8 +8,11 @@ import com.example.busbooking.domain.enums.BookingStatus;
 import com.example.busbooking.domain.exception.IdempotencyInProgressException;
 import com.example.busbooking.domain.exception.IdempotencyKeyMismatchException;
 import com.example.busbooking.domain.exception.InsufficientSeatsException;
+import com.example.busbooking.domain.exception.InvalidIdempotencyKeyException;
 import com.example.busbooking.domain.model.Booking;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -109,6 +112,30 @@ class IdempotentBookingServiceTest {
                 .isInstanceOf(IdempotencyInProgressException.class);
         assertThat(tx.rolledBack).isTrue();
         assertThat(keys.calls).containsExactly("claim@NEW", "complete@REQUIRED", "release@NEW");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "\t"})
+    void blankKeyIsRejectedBeforeClaim(String key) {
+        assertThatThrownBy(() -> service.create(7L, key, 1L, "An", "0900000000", 2))
+                .isInstanceOf(InvalidIdempotencyKeyException.class);
+        assertThat(keys.calls).isEmpty();
+        assertThat(bookings.created).isNull();
+    }
+
+    @Test
+    void keyLongerThan255IsRejectedBeforeClaim() {
+        assertThatThrownBy(() -> service.create(7L, "k".repeat(256), 1L, "An", "0900000000", 2))
+                .isInstanceOf(InvalidIdempotencyKeyException.class);
+        assertThat(keys.calls).isEmpty();
+    }
+
+    @Test
+    void keyOfExactly255IsAccepted() {
+        IdempotentBookingResult result = service.create(7L, "k".repeat(255), 1L, "An", "0900000000", 2);
+
+        assertThat(result.replayed()).isFalse();
+        assertThat(keys.calls).containsExactly("claim@NEW", "complete@REQUIRED");
     }
 
     private static Booking booking(long id) {

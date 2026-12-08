@@ -6,6 +6,7 @@ import com.example.busbooking.business.port.repository.BookingIdempotencyReposit
 import com.example.busbooking.business.result.IdempotentBookingResult;
 import com.example.busbooking.domain.exception.IdempotencyInProgressException;
 import com.example.busbooking.domain.exception.IdempotencyKeyMismatchException;
+import com.example.busbooking.domain.exception.InvalidIdempotencyKeyException;
 import com.example.busbooking.domain.model.Booking;
 
 import java.time.Clock;
@@ -16,6 +17,7 @@ import java.util.UUID;
 public class IdempotentBookingService {
     static final Duration STALE_AFTER = Duration.ofSeconds(60);
     static final Duration EXPIRES_AFTER = Duration.ofHours(24);
+    static final int MAX_KEY_LENGTH = 255;
 
     private final BookingService bookingService;
     private final BookingIdempotencyRepository keys;
@@ -35,6 +37,9 @@ public class IdempotentBookingService {
         if (idempotencyKey == null) {
             Booking booking = bookingService.create(userId, tripId, passengerName, passengerPhone, quantity);
             return new IdempotentBookingResult(booking, false);
+        }
+        if (idempotencyKey.isBlank() || idempotencyKey.length() > MAX_KEY_LENGTH) {
+            throw new InvalidIdempotencyKeyException();
         }
 
         String requestHash = BookingRequestHasher.hash(tripId, passengerName, passengerPhone, quantity);

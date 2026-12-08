@@ -143,6 +143,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 "Idempotency-Key was already used with a different request payload", Map.of(), new HttpHeaders());
     }
 
+    @ExceptionHandler(InvalidIdempotencyKeyException.class)
+    public ResponseEntity<Object> invalidIdempotencyKey(InvalidIdempotencyKeyException error, WebRequest request) {
+        return reply(request, 400, "VALIDATION_ERROR", "Request validation failed",
+                Map.of("Idempotency-Key", error.getMessage()), new HttpHeaders());
+    }
+
     @ExceptionHandler(InsufficientSeatsException.class)
     public ResponseEntity<Object> insufficientSeats(InsufficientSeatsException error, WebRequest request) {
         return reply(request, 409, "INSUFFICIENT_SEATS", error.getMessage(), Map.of(), new HttpHeaders());
