@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -196,6 +197,18 @@ class BookingIdempotencyIntegrationTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void openApiDocumentsIdempotencyHeaders() throws Exception {
+        String operation = "$.paths['/api/bookings'].post";
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(operation + ".parameters[?(@.name == 'Idempotency-Key')].in").value("header"))
+                .andExpect(jsonPath(operation + ".parameters[?(@.name == 'Idempotency-Key')].required").value(false))
+                .andExpect(jsonPath(operation + ".responses['201'].headers['Idempotent-Replayed']").exists())
+                .andExpect(jsonPath(operation + ".responses['409']").exists())
+                .andExpect(jsonPath(operation + ".responses['422']").exists());
     }
 
     private ResultActions book(String key, int quantity) throws Exception {

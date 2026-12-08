@@ -8,6 +8,12 @@ import com.example.busbooking.business.service.IdempotentBookingService;
 import com.example.busbooking.domain.exception.ForbiddenOperationException;
 import com.example.busbooking.domain.model.Booking;
 import com.example.busbooking.domain.model.PageSlice;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 
 import jakarta.validation.Valid;
@@ -35,7 +41,23 @@ public class BookingController {
     }
 
     @PostMapping("/bookings")
+    @Operation(summary = "Create a booking",
+            description = "Send an Idempotency-Key to retry safely after a timeout: a repeat with the same key "
+                    + "and body returns the original booking without taking seats again. Keys are scoped "
+                    + "to the user and remembered for 24 hours.")
+    @ApiResponse(responseCode = "201", description = "Booking created, or replayed when Idempotent-Replayed is true",
+            headers = @Header(name = IDEMPOTENT_REPLAYED, description = "Present with value true on a replay",
+                    schema = @Schema(type = "string", allowableValues = "true")))
+    @ApiResponse(responseCode = "400", description = "VALIDATION_ERROR (including a blank or over-long "
+            + "Idempotency-Key) or BUSINESS_ERROR")
+    @ApiResponse(responseCode = "409", description = "INSUFFICIENT_SEATS, or IDEMPOTENCY_IN_PROGRESS while "
+            + "the first request with this key is still running")
+    @ApiResponse(responseCode = "422", description = "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH: the key was already "
+            + "used with a different body")
     public ResponseEntity<BookingResponse> create(@Valid @RequestBody BookingRequest request,
+                                                   @Parameter(in = ParameterIn.HEADER, name = IDEMPOTENCY_KEY,
+                                                           description = "Optional client-generated key, "
+                                                                   + "1 to 255 characters, for example a UUID")
                                                    @RequestHeader(name = IDEMPOTENCY_KEY, required = false)
                                                    String idempotencyKey,
                                                    Authentication authentication) {
