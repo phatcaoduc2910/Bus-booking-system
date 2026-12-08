@@ -1,4 +1,3 @@
-
 package com.example.busbooking.data.repository;
 
 import com.example.busbooking.data.entity.TripEntity;
@@ -34,6 +33,15 @@ public interface SpringDataTripRepository
                                   boolean skipRoute, boolean skipStatus, boolean skipDate);
 
     // Framework pagination stays inside the data layer.
+    default List<TripEntity> search(
+            Long originId,
+            Long destinationId,
+            LocalDateTime departureDate,
+            LocalDateTime departureDateEnd
+    ) {
+        return search(originId, destinationId, departureDate, departureDateEnd, Pageable.unpaged());
+    }
+
     default List<TripEntity> search(
             Long originId,
             Long destinationId,
@@ -104,8 +112,6 @@ public interface SpringDataTripRepository
     );
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    // Lock the root row before loading associations. A joined locking query can lose the row
-    // during PostgreSQL's recheck if a concurrent update changes its vehicle foreign key.
     @Query("""
         SELECT t
         FROM TripEntity t
@@ -115,11 +121,12 @@ public interface SpringDataTripRepository
             @Param("tripId") Long tripId
     );
 
-    @Modifying
+    @Modifying(flushAutomatically = true)
     @Query("""
         UPDATE TripEntity t
         SET t.availableSeats = t.availableSeats + :seatDelta
         WHERE t.id = :tripId
+          AND t.status = com.example.busbooking.domain.enums.TripStatus.SCHEDULED
           AND t.availableSeats + :seatDelta >= 0
         """)
     int updateAvailableSeats(

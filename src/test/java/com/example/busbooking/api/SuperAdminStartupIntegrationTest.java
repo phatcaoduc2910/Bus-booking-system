@@ -22,6 +22,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = {
+        "auth.rate-limit.login-limit=500",
+        "auth.rate-limit.verify-limit=500",
         "auth.bootstrap-super-admin.enabled=true",
         "auth.bootstrap-super-admin.email=startup.phase4.root@example.com",
         "auth.bootstrap-super-admin.password=StartupPassword123",

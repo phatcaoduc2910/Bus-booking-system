@@ -1,5 +1,6 @@
 package com.example.busbooking.business.port.repository;
 
+import com.example.busbooking.domain.model.PageSlice;
 import com.example.busbooking.domain.model.Trip;
 
 import java.time.LocalDate;
@@ -11,8 +12,8 @@ public interface TripRepository {
 
     Trip save(Trip trip);
 
-    /** Returns at most size trips, ordered by departure time then ID; page is zero-based. */
-    List<Trip> search(
+    /** Returns a page slice of trips ordered by departure time then ID; page is zero-based. */
+    PageSlice<Trip> search(
             Long originId,
             Long destinationId,
             LocalDate departureDate,

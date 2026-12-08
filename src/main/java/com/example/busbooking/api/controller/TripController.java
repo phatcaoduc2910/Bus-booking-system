@@ -3,6 +3,7 @@ package com.example.busbooking.api.controller;
 import com.example.busbooking.api.dto.trip.TripResponse;
 import com.example.busbooking.api.mapper.TripDtoMapper;
 import com.example.busbooking.business.service.TripService;
+import com.example.busbooking.domain.model.PageSlice;
 import com.example.busbooking.domain.model.Trip;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
@@ -35,15 +36,19 @@ public class TripController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
 
-        List<TripResponse> responses = tripService
-                .searchTrips(originId, destinationId, departureDate, page, size)
+        PageSlice<Trip> slice = tripService.searchTrips(
+                originId, destinationId, departureDate, page, size
+        );
+
+        List<TripResponse> responses = slice.items()
                 .stream()
                 .map(tripDtoMapper::toResponse)
                 .toList();
 
         return ResponseEntity.ok()
-                .header("X-Page", Integer.toString(page))
-                .header("X-Size", Integer.toString(size))
+                .header("X-Page", String.valueOf(slice.page()))
+                .header("X-Size", String.valueOf(slice.size()))
+                .header("X-Has-Next", String.valueOf(slice.hasNext()))
                 .body(responses);
     }
 

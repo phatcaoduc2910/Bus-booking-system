@@ -278,3 +278,11 @@ Schema được quản lý bởi **Flyway** khi ứng dụng khởi động, v�
 
 Không sửa nội dung migration đã áp dụng trên database đang sử dụng. Nếu cần thay đổi schema, tạo migration mới và kiểm tra tương thích với dữ liệu cũ.
 
+
+### Cập nhật Migration V17 (`V17__add_performance_indexes.sql`)
+
+- Khôi phục các index tra cứu khóa ngoại (`idx_routes_destination_id`, `idx_vehicles_operator_id`, `idx_trips_vehicle_id`) và thay thế `idx_trips_route_id` bằng composite index tối ưu truy vấn tìm chuyến và lịch sử đặt vé:
+  - `idx_routes_origin_dest_status (origin_id, destination_id, status)`
+  - `idx_trips_route_status_departure (route_id, status, departure_time ASC, id ASC)`
+  - `idx_bookings_user_booked_at (user_id, booked_at DESC, id DESC)`
+- Chi tiết đối chiếu kế hoạch thực thi trước/sau xem tại `docs/explain-analyze-v17-before.md` và `docs/explain-analyze-v17-after.md`.

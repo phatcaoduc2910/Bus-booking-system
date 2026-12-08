@@ -1,4 +1,3 @@
-
 package com.example.busbooking.business;
 
 import com.example.busbooking.support.DirectTransactionRunner;
@@ -9,6 +8,7 @@ import com.example.busbooking.business.port.repository.VehicleRepository;
 import com.example.busbooking.business.service.TripService;
 import com.example.busbooking.domain.exception.BusinessException;
 import com.example.busbooking.domain.exception.ResourceNotFoundException;
+import com.example.busbooking.domain.model.PageSlice;
 import com.example.busbooking.domain.model.Trip;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,12 +52,12 @@ class TripServiceTest {
         Long destinationId = 2L;
         LocalDate departureDate = LocalDate.of(2026, 10, 25);
         Trip trip = mock(Trip.class);
-        List<Trip> expectedTrips = List.of(trip);
+        PageSlice<Trip> expectedTrips = new PageSlice<>(List.of(trip), 2, 10, false);
 
         when(tripRepository.search(originId, destinationId, departureDate, 2, 10))
                 .thenReturn(expectedTrips);
 
-        List<Trip> actualTrips = tripService.searchTrips(
+        PageSlice<Trip> actualTrips = tripService.searchTrips(
                 originId, destinationId, departureDate, 2, 10
         );
 
@@ -72,21 +72,22 @@ class TripServiceTest {
         LocalDate departureDate = LocalDate.of(2026, 10, 25);
 
         when(tripRepository.search(originId, destinationId, departureDate, 0, 20))
-                .thenReturn(List.of());
+                .thenReturn(new PageSlice<>(List.of(), 0, 20, false));
 
-        List<Trip> result = tripService.searchTrips(
+        PageSlice<Trip> result = tripService.searchTrips(
                 originId, destinationId, departureDate, 0, 20
         );
 
-        assertTrue(result.isEmpty());
+        assertTrue(result.items().isEmpty());
         verify(tripRepository).search(originId, destinationId, departureDate, 0, 20);
     }
 
     @Test
     void searchTrips_whenAllFiltersAreNull_shouldDelegateNullsWithoutChangingThem() {
-        when(tripRepository.search(null, null, null, 0, 20)).thenReturn(List.of());
+        when(tripRepository.search(null, null, null, 0, 20))
+                .thenReturn(new PageSlice<>(List.of(), 0, 20, false));
 
-        assertTrue(tripService.searchTrips(null, null, null, 0, 20).isEmpty());
+        assertTrue(tripService.searchTrips(null, null, null, 0, 20).items().isEmpty());
 
         verify(tripRepository).search(null, null, null, 0, 20);
         verifyNoMoreInteractions(tripRepository);
