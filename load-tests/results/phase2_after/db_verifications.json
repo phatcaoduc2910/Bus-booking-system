@@ -1,0 +1,47 @@
+{
+  "initial_seed": {
+    "mode": "general",
+    "negative_seat_trips": 0,
+    "seat_balance_mismatches": 0,
+    "total_bookings": 5000,
+    "seat_integrity_ok": true
+  },
+  "phase1_orig_post_u20": {
+    "mode": "general",
+    "negative_seat_trips": 0,
+    "seat_balance_mismatches": 0,
+    "total_bookings": 7824,
+    "seat_integrity_ok": true
+  },
+  "redis_step4_stats": {
+    "dbsize": 4780,
+    "version_key_exists": false,
+    "keyspace_hits": 26830,
+    "keyspace_misses": 36397,
+    "hit_rate_pct": 42.43
+  },
+  "last_seat_after": {
+    "mode": "last-seat",
+    "negative_seat_trips": 0,
+    "seat_balance_mismatches": 0,
+    "total_bookings": 5040,
+    "seat_integrity_ok": true,
+    "contention_trip_id": 10000,
+    "contention_available_seats": 0,
+    "contention_confirmed_seats": 40,
+    "contention_exact_40_sold": true
+  },
+  "mixed_retry_after": {
+    "mode": "mixed-retry",
+    "negative_seat_trips": 0,
+    "seat_balance_mismatches": 0,
+    "total_bookings": 10983,
+    "seat_integrity_ok": true,
+    "seeded_bookings": 5000,
+    "actual_new_bookings": 5983,
+    "logical_bookings_created": 5983,
+    "retries_sent": 1163,
+    "retries_replayed_header": 1163,
+    "duplicate_bookings": 0
+  }
+}

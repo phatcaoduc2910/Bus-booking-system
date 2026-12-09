@@ -1,0 +1,6 @@
+scenario,mode,users,seconds,requests,failures,error_pct,rps,avg_ms,p50_ms,p95_ms,p99_ms,java_cpu_avg_pct,java_rss_max_mib,exit_code
+phase1_orig_get_u20,after,20,60,2847,0,0.0,47.69,8.38,7.0,15.0,32.0,60.73,612.83,0
+phase1_orig_post_u20,after,20,60,2824,0,0.0,47.32,14.77,13.0,20.0,40.0,75.21,695.04,0
+ablation_step4_after_full_cache,after,150,60,35153,0,0.0,588.39,38.09,37.0,67.0,87.0,105.31,740.29,0
+phase2_s2_last_seat_after,after,200,45,200,0,0.0,119.08,1271.15,1400.0,1600.0,1600.0,11.22,787.35,0
+phase2_s3_mixed_retry_after,after,100,60,21337,0,0.0,357.28,25.23,18.0,72.0,120.0,153.2,836.42,0

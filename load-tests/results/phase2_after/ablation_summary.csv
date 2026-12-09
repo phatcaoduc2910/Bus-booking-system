@@ -1,0 +1,4 @@
+step,scenario,mode,users,seconds,requests,failures,error_pct,rps,avg_ms,p50_ms,p95_ms,p99_ms,java_cpu_avg_pct,java_rss_max_mib,exit_code
+2_pagination_only,ablation_step2_pagination_only,after,150,60,30183,0,0.0,504.6,72.01,69.0,120.0,160.0,85.4,655.74,0
+3_pagination_plus_v17,ablation_step3_pagination_v17,after,150,60,34102,0,0.0,570.33,44.59,42.0,79.0,110.0,81.08,659.15,0
+4_after_full_cache,ablation_step4_after_full_cache,after,150,60,35153,0,0.0,588.39,38.09,37.0,67.0,87.0,105.31,740.29,0
