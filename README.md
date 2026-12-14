@@ -79,16 +79,12 @@ Các lượt đo thực hiện trên Kaggle CPU (4 vCPU, 1 backend JVM `-Xms256m
 Với S1, phép đo bốn bước ghi nhận p95 và RPS lần lượt: baseline (`fd6b5f3`) đạt `200 ms` / `476,42 RPS`; mã `7cf3afc` tắt cache đọc và gỡ 6 index V17 đạt `140 ms` / `506,51 RPS` (gồm phân trang cùng các thay đổi khác của bản sau, chưa cô lập riêng phân trang); khôi phục 6 index V17 (tắt cache) đạt `88 ms` / `574,52 RPS`; bật thêm Redis cache đạt `65 ms` / `606,81 RPS`.
 
 ![Đối chiếu mốc gốc Pha 1 (5 chuyến), Before/After (10.000 chuyến) và chống trùng vé S3](load-tests/results/phase2_after/phase2_phase1_scale_and_retry.png)
-<sub>Bấm vào ảnh hoặc <a href="load-tests/results/phase2_after/phase2_phase1_scale_and_retry.png?raw=true">mở ảnh gốc (phóng to)</a></sub>
 
 ![So sánh Throughput và p95 Latency trên 5 kịch bản Before vs After](load-tests/results/phase2_after/phase2_before_after_throughput_latency.png)
-<sub>Bấm vào ảnh hoặc <a href="load-tests/results/phase2_after/phase2_before_after_throughput_latency.png?raw=true">mở ảnh gốc (phóng to)</a></sub>
 
 ![Ablation Study 4 bước trên kịch bản S1 Read-heavy Zipf 80/20](load-tests/results/phase2_after/phase2_ablation_4steps.png)
-<sub>Bấm vào ảnh hoặc <a href="load-tests/results/phase2_after/phase2_ablation_4steps.png?raw=true">mở ảnh gốc (phóng to)</a></sub>
 
 ![So sánh Java CPU trung bình và RAM RSS tối đa Before vs After](load-tests/results/phase2_after/phase2_cpu_ram_comparison.png)
-<sub>Bấm vào ảnh hoặc <a href="load-tests/results/phase2_after/phase2_cpu_ram_comparison.png?raw=true">mở ảnh gốc (phóng to)</a></sub>
 
 ### 2.6. Tài liệu chi tiết và giới hạn hiện tại
 
