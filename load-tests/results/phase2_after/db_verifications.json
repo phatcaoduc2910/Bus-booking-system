@@ -10,15 +10,15 @@
     "mode": "general",
     "negative_seat_trips": 0,
     "seat_balance_mismatches": 0,
-    "total_bookings": 7824,
+    "total_bookings": 7821,
     "seat_integrity_ok": true
   },
   "redis_step4_stats": {
-    "dbsize": 4780,
+    "dbsize": 4937,
     "version_key_exists": false,
-    "keyspace_hits": 26830,
-    "keyspace_misses": 36397,
-    "hit_rate_pct": 42.43
+    "keyspace_hits": 27750,
+    "keyspace_misses": 37635,
+    "hit_rate_pct": 42.44
   },
   "last_seat_after": {
     "mode": "last-seat",
@@ -35,13 +35,13 @@
     "mode": "mixed-retry",
     "negative_seat_trips": 0,
     "seat_balance_mismatches": 0,
-    "total_bookings": 10983,
+    "total_bookings": 11139,
     "seat_integrity_ok": true,
     "seeded_bookings": 5000,
-    "actual_new_bookings": 5983,
-    "logical_bookings_created": 5983,
-    "retries_sent": 1163,
-    "retries_replayed_header": 1163,
+    "actual_new_bookings": 6139,
+    "logical_bookings_created": 6139,
+    "retries_sent": 1254,
+    "retries_replayed_header": 1254,
     "duplicate_bookings": 0
   }
 }

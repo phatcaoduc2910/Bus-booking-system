@@ -1,120 +1,109 @@
 # Bus Booking System - Nền tảng đặt vé xe khách trực tuyến
 
-## 1. Tổng quan đề tài
+Backend REST API đặt vé xe khách trực tuyến viết bằng Java 21, Spring Boot 4.0.8, PostgreSQL 16 và Redis 7, hỗ trợ tìm kiếm chuyến xe, đặt và hủy vé theo sức chứa thực tế của phương tiện cùng quản trị danh mục nhà xe, tuyến đường và lịch chạy.
 
-### 1.1. Bối cảnh
+---
 
-Hiện nay, nhu cầu di chuyển bằng xe khách rất phổ biến. Tuy nhiên, việc quản lý thông tin chuyến xe, lịch trình, số ghế còn trống và đặt vé vẫn có thể gặp nhiều bất tiện nếu được thực hiện thông qua các phương thức thủ công (phương thức truyền thống).
+## 1. Tổng quan Pha 1
 
-Về phía khách hàng, khó khăn trong việc tìm kiếm chuyến xe phù hợp và kiểm tra tình trạng ghế có thể mất nhiều thời gian, mất thời gian đi lại đến quầy để đặt vé.
+Xem chi tiết phạm vi chức năng, kiến trúc ban đầu và kết quả đo tải Pha 1 tại [README-phase1.md](README-phase1.md).
 
-Về phía nhà xe, việc quản lý chuyến xe, số lượng vé và thông tin hành khách cần đảm bảo tính chính xác, đặc biệt khi có nhiều yêu cầu đặt vé cùng lúc.
+---
 
-Vì vậy, hệ thống quản lý đặt vé xe khách trực tuyến được xây dựng nhằm cung cấp một nền tảng tập trung để người dùng tìm kiếm chuyến xe và thực hiện đặt vé, đồng thời hỗ trợ quản trị viên quản lý các dữ liệu cơ bản của hệ thống.
+## 2. Tổng quan Pha 2
 
-### 1.2. Vấn đề
+Pha 2 nâng cấp chất lượng hệ thống trên nền ứng dụng Pha 1 theo bốn hướng chính: tách sạch tầng nghiệp vụ theo Clean Architecture (kiểm tra bằng ArchUnit), tối ưu đường đọc với phân trang, index V17 và Redis cache, bảo vệ đường ghi bằng cập nhật ghế nguyên tử cùng `Idempotency-Key` (V18), và bổ sung rate limit phân tán, giám sát Actuator/Prometheus cùng CI/CD.
 
-Hệ thống tập trung giải quyết các vấn đề chính sau:
+| Vai trò | Phạm vi thao tác |
+| --- | --- |
+| Khách | Tìm kiếm và xem chi tiết chuyến xe, tra cứu địa điểm, đăng ký tài khoản và xác minh email qua OTP |
+| `USER` | Đăng nhập, cập nhật hồ sơ, đặt vé, xem lịch sử và hủy booking của chính mình |
+| `ADMIN` | Quản lý nhà xe, phương tiện, địa điểm, tuyến đường, chuyến xe và tra cứu booking toàn hệ thống |
+| `SUPER_ADMIN` | Có toàn bộ quyền của `ADMIN` và được nâng hoặc hạ vai trò giữa `USER` và `ADMIN` |
 
-* Người dùng khó tìm kiếm và so sánh các chuyến xe phù hợp với nhu cầu di chuyển.
-* Thông tin về tuyến đường, thời gian khởi hành, giá vé và số ghế còn trống cần được quản lý tập trung.
-* Việc đặt vé thủ công gây khó khăn trong việc quản lý thông tin hành khách và số lượng vé.
-* Số lượng ghế còn trống cần được cập nhật sau khi có booking.
-* Người dùng cần có khả năng theo dõi các booking đã thực hiện.
-* Quản trị viên cần có khả năng quản lý dữ liệu của hệ thống.
+### 2.1. Kiến trúc hệ thống (4-Layer Architecture)
 
-## 2. Chức năng và phạm vi pha 1
-
-| Đối tượng | Chức năng chính |
-|---|---|
-| **Khách** | Tìm kiếm/xem chuyến xe, xem địa điểm, đăng ký và xác minh email bằng OTP |
-| **USER** | Đăng nhập, cập nhật hồ sơ, đặt vé, xem lịch sử và hủy booking của mình |
-| **ADMIN** | Quản lý nhà xe, phương tiện, địa điểm, tuyến đường, chuyến xe và tra cứu booking |
-| **SUPER_ADMIN** | Có quyền của ADMIN và được nâng/hạ vai trò `USER` ↔ `ADMIN` |
-
-
-## 3. Kiến trúc, công nghệ và tổ chức mã nguồn
-
-BusBooking là **modular monolith**, kết hợp **Layered Architecture** với **Ports và Adapters**. Controller tiếp nhận HTTP; Business xử lý nghiệp vụ qua các interface (*ports*); adapter hiện thực truy cập dữ liệu, bảo mật và gửi email.
+Ứng dụng viết bằng Java 21 và Spring Boot 4.0.8, tổ chức theo kiến trúc 4 tầng (Presentation, Business, Persistence, Database) kết hợp Ports và Adapters:
 
 ```mermaid
 flowchart LR
-    Client[Client / Postman] --> Security[Spring Security]
-    Security --> API[Controller / DTO]
-    API --> Business[Business Services]
-    Business --> Domain[Domain]
-    Business --> Ports[Outbound Ports]
-    Adapter[Infrastructure Adapters] -.->|implements| Ports
-    Adapter --> DB[(PostgreSQL)]
-    Adapter --> SMTP[SMTP / Mailpit]
+    Client["Client / Swagger"] --> Security["Security Filters\n(JWT & Redis Rate Limit)"]
+    Security --> L1["1. Presentation\n(Controllers, DTO)"]
+    L1 --> L2["2. Business\n(Services, Domain, Ports)"]
+    L2 --> L3["3. Persistence\n(JPA Adapters, Redis Cache)"]
+    L3 --> L4[("4. Database\n(PostgreSQL 16 & Redis 7)")]
+    L2 -.-> SMTP["SMTP / Mailpit"]
+    Prom["Prometheus"] -.-> Actuator["Actuator"]
 ```
 
-```text
-src/main/java/com/example/busbooking/
-├── api/           # Controllers, DTOs, mappers, validation
-├── business/      # Services, commands, ports, results
-├── domain/        # Models, enums, business exceptions
-├── data/          # JPA entities, repositories, adapters, mappers
-├── security/      # JWT, BCrypt, HMAC OTP, rate limiting
-├── notification/  # SMTP email adapter
-├── config/        # Cấu hình ứng dụng
-└── exception/     # Chuẩn hóa lỗi HTTP
-```
+| Tầng | Vai trò chính | Công nghệ / nâng cấp Pha 2 |
+| --- | --- | --- |
+| 1. Presentation (`api/`, `exception/`) | Nhận HTTP request, kiểm tra dữ liệu, trả JSON chuẩn | Spring WebMVC, DTO, `GlobalExceptionHandler` |
+| 2. Business (`business/`, `domain/`) | Xử lý nghiệp vụ qua interface port và `TransactionRunner` | Java thuần, không import Spring/JPA (kiểm tra bằng ArchUnit) |
+| 3. Persistence (`data/`) | Triển khai truy cập DB, transaction và lớp cache đọc | Spring Data JPA, Redis cache decorator, job dọn key hết hạn |
+| 4. Database | Lưu dữ liệu giao dịch, cache đọc và hạn mức | PostgreSQL 16 (Flyway `V1`-`V18`, HikariCP max 16), Redis 7 |
 
-| Thành phần | Công nghệ và cách sử dụng |
-|---|---|
-| Backend | **Java 21, Spring Boot**, build/chạy bằng Maven Wrapper |
-| Database | **PostgreSQL + Spring Data JPA**; **Flyway V1–V16** quản lý phiên bản schema |
-| Bảo mật | **Spring Security, JWT, BCrypt**, email OTP; phân quyền theo vai trò |
-| Tích hợp | **SMTP** gửi OTP; **Mailpit** hỗ trợ kiểm tra email khi phát triển |
-| API và kiểm thử | REST/JSON, Springdoc OpenAPI/Swagger, JUnit, Mockito, Locust |
-| Môi trường | Có thể dùng Docker cho PostgreSQL/Mailpit; cách chạy container phụ thuộc cấu hình repository |
+Các thành phần trong `security/`, `notification/` và `config/` lo xác thực stateless JWT (cache user trên Redis 5 phút), băm mật khẩu BCrypt, gửi OTP qua SMTP/Mailpit, giới hạn tần suất trên Redis và mở Actuator tại `/actuator/health` công khai, `/actuator/prometheus` cho `ADMIN`/`SUPER_ADMIN`.
 
-## 4. Cấu hình và chạy nhanh (có thể xem chi tiết tại [Running Guide](docs/06-running-guide.md))
+### 2.2. Tối ưu đường đọc (Phân trang, Index V17 và Redis Cache)
 
-**Cần có:** JDK 21, PostgreSQL, SMTP (có thể dùng Mailpit) và source code chứa `pom.xml`, `mvnw.cmd`.
+- `GET /api/trips` và `GET /api/users/me/bookings` phân trang mặc định `20` dòng mỗi trang (tối đa `100`), giữ nguyên response body dạng mảng JSON và trả thông tin trang qua các header `X-Page`, `X-Size`, `X-Has-Next`.
+- Migration `V17` thêm 6 index cho truy vấn tìm chuyến và lịch sử đặt vé ([EXPLAIN trước](docs/explain-analyze-v17-before.md) / [sau V17](docs/explain-analyze-v17-after.md)), tránh quét toàn bảng trên 10.000 chuyến.
+- Redis lưu cache danh sách địa điểm và phần ít thay đổi của trang tìm chuyến với TTL `10m`, tự xóa sau khi transaction ghi commit và có thể tắt bằng `APP_CACHE_ENABLED=false`. Số ghế trống và trạng thái chuyến vẫn đọc trực tiếp theo khóa chính từ PostgreSQL để tránh lệch ghế.
 
-1. Chuẩn bị database PostgreSQL và SMTP; xác nhận địa chỉ/cổng đang sử dụng.
-2. Cấu hình biến môi trường `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `EMAIL_OTP_SECRET` và `SMTP_*` theo [Running Guide](docs/06-running-guide.md). Hai secret phải độc lập; **Spring Boot chạy trực tiếp không tự đọc `.env`**.
-3. Từ thư mục gốc repository, chạy:
+### 2.3. Xử lý đặt vé đồng thời và Idempotency-Key (V18)
 
-   ```powershell
-   $env:SPRING_PROFILES_ACTIVE = "dev"
-   .\mvnw.cmd spring-boot:run
-   ```
+- Khi tạo booking, `POST /api/bookings` đọc thông tin chuyến để kiểm tra điều kiện trước, sau đó mới khóa ở bước trừ ghế có điều kiện trong transaction.
+- Header tùy chọn `Idempotency-Key` (lưu ở bảng `V18`) ngăn tạo vé trùng khi client gửi lại yêu cầu. Gửi lại cùng key và cùng nội dung sẽ nhận về `201 Created` với booking cũ kèm `Idempotent-Replayed: true`, không trừ ghế lần hai. Key đang xử lý trả `409`, trùng key nhưng khác nội dung trả `422`, key không hợp lệ trả `400` ([chi tiết hợp đồng](docs/04-api-design.md#434-booking)). Bản ghi quá 24 giờ được job tự dọn mỗi 30 phút.
 
-Khi kết nối database thành công, **Flyway kiểm tra/áp dụng các migration** khi ứng dụng khởi động. Với cấu hình local cổng `8085`, mở [Swagger UI](http://localhost:8085/swagger-ui/index.html) để thử API. Repository có `compose.yaml` cho PostgreSQL, backend và Mailpit; backend publish cổng `8086`. Xem cổng, bootstrap và hạn chế SMTP của profile `dev` tại [Running Guide](docs/06-running-guide.md).
+### 2.4. Kiểm thử, chạy hai backend local và CI/CD
 
-## 5. API và kiểm thử
+Hướng dẫn cài đặt Docker Compose (cổng `8086`), chạy Maven local (cổng `8085`) và cấu hình biến môi trường xem tại [docs/06-running-guide.md](docs/06-running-guide.md).
 
-- Tài liệu api đầy đủ: [thiết kế API](docs/04-api-design.md); Swagger cung cấp đặc tả tại `http://localhost:8085/v3/api-docs` khi backend chạy và docs được bật.
-- **File api json:** [api json file](docs/openapi.json)
-- **Gửi lại đặt vé an toàn:** `POST /api/bookings` nhận header tùy chọn `Idempotency-Key`. Gửi lại cùng key và cùng body sẽ nhận lại đúng vé cũ kèm `Idempotent-Replayed: true`, không trừ ghế lần hai. Chi tiết và các mã lỗi `409`/`422` xem [4.3.4](docs/04-api-design.md#434-booking).
-- **Cache Redis:** `GET /api/locations` và `GET /api/trips` được cache, số ghế và trạng thái chuyến luôn đọc mới từ database. Tắt bằng `APP_CACHE_ENABLED=false`, chỉnh thời gian sống bằng `APP_CACHE_TTL` (mặc định `10m`). Xem [Running Guide 6.9](docs/06-running-guide.md#cache-đọc-và-idempotency-key).
+- Chạy `.\mvnw.cmd test` để Testcontainers tự bật PostgreSQL 16 và Redis 7 cho integration test. Bộ test mặc định trên `main` đạt 399/399 test (gồm unit test, integration test và `ArchitectureTest`); 3 lớp `*SmokeIT` chạy riêng.
+- File `compose.ratelimit.yaml` dựng 2 backend sau Nginx cùng một Redis ở local. Script `scripts/test-distributed-rate-limit.py` kiểm tra việc dùng chung hạn mức đăng nhập và bỏ qua IP giả mạo; bài test này tách riêng với benchmark 1 backend trên Kaggle.
+- Workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) chạy 399 test, đóng gói JAR, quét Trivy (`exit-code: "0"`, chỉ in báo cáo trong log) và đẩy Docker image lên GHCR khi push vào `main`. File [`.github/dependabot.yml`](.github/dependabot.yml) kiểm tra cập nhật hàng tuần.
 
-- **Kiểm thử tự động:** JUnit/Mockito và integration test; chạy `.\mvnw.cmd test` sau khi cấu hình **database test riêng** như Running Guide.
-- **Load test Pha 1 (Kaggle CPU, Locust):** tại 20 người dùng ảo, snapshot CSV ghi GET **2.834 request / 48,01 RPS**, POST **2.789 / 47,21 RPS**; console cuối lượt ghi tương ứng **2.864 / 48,05 RPS** và **2.816 / 47,16 RPS**. Cả hai nguồn ghi 0 lỗi; nguyên nhân chênh lệch và mốc thống kê chuẩn **chưa xác minh**. Đây là *baseline thử nghiệm*, không phải giới hạn hiệu năng của hệ thống. Xem [kết quả kiểm thử tải](load-tests/README.md).
+### 2.5. Kết quả đo tải (Kaggle CPU)
 
-## 6. Tài liệu chi tiết và bàn giao Pha 2
+Các lượt đo thực hiện trên Kaggle CPU (4 vCPU, 1 backend JVM `-Xms256m -Xmx1024m`, PostgreSQL chạy cùng máy) với bộ dữ liệu 10.000 chuyến tại `load-tests/datasets/phase2_seed_10k.sql`. Bản trước chạy trên `phase1-baseline` (`fd6b5f3`, [Kaggle Version 5](https://www.kaggle.com/code/cphtcao/busbookingp2)), bản sau chạy trên `main` (`7cf3afc`, bật Redis 7 cùng máy và làm nóng JVM trước khi đo, [Kaggle Version 2](https://www.kaggle.com/code/cphtcao/busbooking-phase-2)).
+
+| Kịch bản | RPS trước | RPS sau | p95 trước | p95 sau | Kết quả đối chiếu |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Đọc danh sách và chi tiết chuyến (20 users) | 9,40 | 47,72 | 3.300 ms | 15 ms | Tổng hợp `Aggregated` của `get_trip_locust.py` (tỷ lệ 3:1); lượt sau mặc định 20 chuyến/trang; CPU Java giảm 283,68% xuống 57,37% |
+| Đặt vé phân tán nhiều chuyến (20 users) | 46,58 | 47,25 | 26 ms | 20 ms | 0 sai lệch ghế; CPU Java giảm 86,73% xuống 74,21% |
+| S1: Tải đọc Zipf 80/20 (150 users) | 476,42 | 606,81 | 200 ms | 65 ms | Lượt sau bật phân trang, V17 và Redis cache; 0% lỗi |
+| S2: 200 người, mỗi người gửi một yêu cầu tranh 40 ghế cuối | 160,92 | 108,83 | 1.100 ms | 1.799 ms | Cả hai lượt bán đúng 40/40 ghế, còn 0 ghế (`409 INSUFFICIENT_SEATS` tính là phản hồi nghiệp vụ); chưa có phép đo riêng tách nguyên nhân tăng p95 |
+| S3: Tải hỗn hợp có gửi lại sau 100 ms (100 users) | 348,84 | 364,36 | 77 ms | 62 ms | Lượt trước phát sinh 1.149 booking trùng; lượt sau nhận 1.254 yêu cầu gửi lại sau `201`, trả kết quả cũ cho cả 1.254 và không tạo booking trùng |
+
+Với S1, phép đo bốn bước ghi nhận p95 và RPS lần lượt: baseline (`fd6b5f3`) đạt `200 ms` / `476,42 RPS`; mã `7cf3afc` tắt cache đọc và gỡ 6 index V17 đạt `140 ms` / `506,51 RPS` (gồm phân trang cùng các thay đổi khác của bản sau, chưa cô lập riêng phân trang); khôi phục 6 index V17 (tắt cache) đạt `88 ms` / `574,52 RPS`; bật thêm Redis cache đạt `65 ms` / `606,81 RPS`.
+
+![Đối chiếu mốc gốc Pha 1 (5 chuyến), Before/After (10.000 chuyến) và chống trùng vé S3](load-tests/results/phase2_after/phase2_phase1_scale_and_retry.png)
+<sub>Bấm vào ảnh hoặc <a href="load-tests/results/phase2_after/phase2_phase1_scale_and_retry.png?raw=true">mở ảnh gốc (phóng to)</a></sub>
+
+![So sánh Throughput và p95 Latency trên 5 kịch bản Before vs After](load-tests/results/phase2_after/phase2_before_after_throughput_latency.png)
+<sub>Bấm vào ảnh hoặc <a href="load-tests/results/phase2_after/phase2_before_after_throughput_latency.png?raw=true">mở ảnh gốc (phóng to)</a></sub>
+
+![Ablation Study 4 bước trên kịch bản S1 Read-heavy Zipf 80/20](load-tests/results/phase2_after/phase2_ablation_4steps.png)
+<sub>Bấm vào ảnh hoặc <a href="load-tests/results/phase2_after/phase2_ablation_4steps.png?raw=true">mở ảnh gốc (phóng to)</a></sub>
+
+![So sánh Java CPU trung bình và RAM RSS tối đa Before vs After](load-tests/results/phase2_after/phase2_cpu_ram_comparison.png)
+<sub>Bấm vào ảnh hoặc <a href="load-tests/results/phase2_after/phase2_cpu_ram_comparison.png?raw=true">mở ảnh gốc (phóng to)</a></sub>
+
+### 2.6. Tài liệu chi tiết và giới hạn hiện tại
 
 | Tài liệu | Nội dung |
-|---|---|
-| [1 Tổng quan và yêu cầu hệ thống](docs/01-overview-and-requirements.md) | Yêu cầu, actors, nghiệp vụ |
-| [2 Thiết kế database](docs/02-database-design.md) | ERD, ràng buộc, Flyway migrations |
-| [3 Kiến trúc hệ thống (pha 1)](docs/03-system-architecture.md) | Thành phần, kiến trúc và hướng phụ thuộc |
-| [4 Thiết kế API](docs/04-api-design.md) | Các API, phân quyền và hợp đồng |
-| [5 Tổ chức mã nguồn](docs/05-source-code-design.md) | Tổ chức packages, services, ports và adapters |
-| [6 Hướng dẫn chạy](docs/06-running-guide.md) | Cấu hình, khởi chạy, kiểm tra và xử lý lỗi |
-| [7 Kết quả kiểm thử tải](load-tests/README.md) | Kết quả baseline Locust, CSV và console |
-| [8 Hướng dẫn kiểm thử tải](load-tests/scripts/load_testing.md) | Hướng dẫn chạy Locust, tạo fixture và phân tích kết quả |
+| --- | --- |
+| [README Pha 1](README-phase1.md) | Bản README gốc trước khi tối ưu Pha 2 (giữ nguyên mốc từ `phase1-baseline`) |
+| [Hướng dẫn cài đặt và chạy](docs/06-running-guide.md) | Cài đặt Docker Compose, chạy Maven local, biến môi trường, bootstrap `SUPER_ADMIN`, kiểm thử 2 backend, xử lý lỗi và [cấu hình cache/idempotency](docs/06-running-guide.md#cache-đọc-và-idempotency-key) |
+| [Thiết kế API](docs/04-api-design.md) | Hợp đồng endpoint, phân quyền, phân trang và `Idempotency-Key` |
+| [OpenAPI JSON (tĩnh)](docs/openapi.json) | Bản xuất tĩnh Pha 1 (còn `/error`, chưa có `Idempotency-Key`); dùng `/v3/api-docs` khi backend chạy để lấy bản mới |
+| [Tổng quan và yêu cầu hệ thống](docs/01-overview-and-requirements.md) | Yêu cầu chức năng, tác nhân và quy tắc nghiệp vụ |
+| [Thiết kế database](docs/02-database-design.md) | ERD, ràng buộc dữ liệu và lịch sử migration |
+| [Kiến trúc hệ thống](docs/03-system-architecture.md) | Phân lớp, thành phần và hướng phụ thuộc |
+| [Tổ chức mã nguồn](docs/05-source-code-design.md) | Cấu trúc package, service, port và adapter |
+| [EXPLAIN trước V17](docs/explain-analyze-v17-before.md) và [sau V17](docs/explain-analyze-v17-after.md) | Kế hoạch truy vấn `EXPLAIN (ANALYZE, BUFFERS)` trên 10.000 chuyến |
+| [Dữ liệu đo tải Pha 2](load-tests/results/phase2_after/after_summary.json) và [mốc Before](load-tests/results/phase2_before/before_summary.json) | Số liệu JSON tổng hợp Kaggle CPU (10.000 chuyến, Before vs After và Ablation 4 bước); log và output gốc lưu tại [Kaggle Before v5](https://www.kaggle.com/code/cphtcao/busbookingp2) và [Kaggle After v2](https://www.kaggle.com/code/cphtcao/busbooking-phase-2) |
+| [Kết quả đo tải Pha 1](load-tests/README.md) và [Hướng dẫn Locust](load-tests/scripts/load_testing.md) | Baseline Pha 1 (5 chuyến) và hướng dẫn tái lập kịch bản đo tải |
 
-> **Lưu ý:** Không commit `.env`, mật khẩu, JWT/OTP secret hay dữ liệu cá nhân thật. Khi thay đổi database, tạo migration Flyway mới thay vì sửa migration đã áp dụng.
-
-### Gợi ý cải tiến cho Pha 2
-
-- **PostgreSQL và tìm kiếm chuyến xe:** Chặng 0 đã thêm phân trang `page`/`size` cho tìm chuyến, mặc định 20 và tối đa 100 kết quả/trang. Một số index tăng tốc đã được hoãn ở V16; nên phân tích bằng `EXPLAIN ANALYZE` trên dữ liệu đại diện để chọn index phù hợp. Xem [hợp đồng bàn giao Chặng 0](docs/06-running-guide.md#69-nền-tảng-chặng-0-và-bàn-giao-cho-nhóm).
-- **Booking đồng thời:** Pha 1 đã có transaction, khóa bi quan và cập nhật ghế có điều kiện; khi tải lớn, cần đo thời gian chờ khóa để tối ưu thời gian giữ khóa, timeout và connection pool. **Đã làm:** `Idempotency-Key` cho `POST /api/bookings` để client gửi lại không tạo booking lặp (migration V18).
-- **Redis Cache cho API đọc:** **Đã làm:** cache địa điểm và trang kết quả tìm chuyến, có TTL và vô hiệu hóa sau khi transaction ghi commit. Số ghế và trạng thái chuyến vẫn đọc từ database; khi đặt vé, số ghế vẫn được kiểm tra và cập nhật tại database trong transaction.
-- **Monitoring và logging:** Bổ sung metric độ trễ API, lỗi, connection pool và thời gian chờ khóa để hỗ trợ phát hiện điểm nghẽn. Chuẩn hóa log có mã liên kết request và cảnh báo, đồng thời che thông tin nhạy cảm.
-- **Mở rộng, Docker và CI/CD:** Trên nền Dockerfile/Compose hiện có, chuẩn hóa cấu hình triển khai, bổ sung health check cho backend và pipeline kiểm thử, build image, triển khai. Trước khi chạy nhiều backend instance, cần đưa bộ đếm rate limit đang lưu trong bộ nhớ sang cơ chế dùng chung.
-- **Kiểm thử tải và bảo mật:** Mở rộng baseline Locust bằng dữ liệu lớn hơn, nhiều tài khoản, tải hỗn hợp đọc/ghi và tranh chấp trên cùng chuyến, kết hợp kiểm tra tính nhất quán ghế. Bổ sung kiểm thử bảo mật tự động và quét dependency để mở rộng độ bao phủ cho JWT, OTP, phân quyền và rate limit đã có.
+Các hạng mục chưa triển khai ở bản hiện tại gồm gắn mã liên kết request (Correlation ID / MDC) và lọc dữ liệu nhạy cảm trên log, cảnh báo (alerting) kèm metric chờ khóa DB riêng, và bước triển khai tự động (CD) từ GHCR lên máy chủ thực tế.

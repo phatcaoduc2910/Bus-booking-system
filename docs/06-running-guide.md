@@ -32,24 +32,25 @@ docker compose version
 
 1. Clone repository, mở PowerShell ở thư mục `busbooking/`.
 2. Kiểm tra `compose.yaml`, `.env.example` và `src/main/resources/application*.properties` trước khi chạy.
-3. Nếu Compose sử dụng `.env`, sao chép mẫu và **tự điền các giá trị còn thiếu**, không đưa mật khẩu/secret thật lên GitHub:
+3. Khi chạy bằng Docker Compose, sao chép `.env.docker.example` sang `.env` (hoặc dùng `.env.example` cho môi trường local) rồi điền đầy đủ các biến bắt buộc (`DB_PASSWORD`, `JWT_SECRET`, `EMAIL_OTP_SECRET`), không đưa mật khẩu hay secret thật lên GitHub:
 
    ```powershell
-   if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+   if (-not (Test-Path .env)) { Copy-Item .env.docker.example .env }
    ```
 
-   Chỉ dùng lệnh này khi `.env.example` có tồn tại; `.env` là cấu hình cá nhân và phải được `.gitignore` loại trừ.
-4. Đảm bảo secret JWT và OTP **khác nhau**, là chuỗi Base64 giải mã ra **ít nhất 32 byte**. Với cấu hình đã được dùng trước đây, các biến quan trọng gồm:
+   `.env` là cấu hình cá nhân và đã được `.gitignore` loại trừ.
+4. Đảm bảo secret JWT và OTP **khác nhau**, là chuỗi Base64 giải mã ra **ít nhất 32 byte**. Các biến môi trường quan trọng gồm:
 
    | Nhóm | Biến tiêu biểu |
    |---|---|
    | Database | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` |
+   | Redis & Cache | `REDIS_HOST`, `REDIS_PORT`, `APP_CACHE_ENABLED`, `APP_CACHE_TTL` |
    | JWT | `JWT_SECRET`, `JWT_EXPIRATION_MS`, `JWT_ISSUER` |
    | OTP | `EMAIL_OTP_SECRET` |
-   | SMTP | `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_AUTH`, `SMTP_STARTTLS`; profile `dev` cố định host `localhost`, dùng `SPRING_MAIL_HOST` để override host |
+   | SMTP | `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_AUTH`, `SMTP_STARTTLS` (profile `dev` đọc `${SMTP_HOST:localhost}`) |
    | Docs / môi trường | `SPRING_PROFILES_ACTIVE`, `API_DOCS_ENABLED` |
 
-   **Chú ý:** `.env.example` hiện ghi DB ở `5433/busbooking`, khác Compose (`5435/busbooking_dev_fresh`); dùng đúng URL của môi trường thực tế. Spring Boot chạy **trực tiếp bằng Maven không tự đọc `.env`**; Compose chỉ chuyển các biến đã khai báo trong `environment` vào backend, không tự chuyển mọi biến trong `.env`.
+   **Chú ý:** `.env.example` ghi DB ở `5433/busbooking`, còn `compose.yaml` dùng `5435/busbooking_dev_fresh` (mẫu tương ứng là `.env.docker.example`). Spring Boot chạy **trực tiếp bằng Maven không tự đọc `.env`**; Compose chỉ chuyển các biến khai báo trong `environment` vào container backend.
 
 ## 6.4. Cách 1: Chạy bằng Docker Compose (khuyến nghị)
 
@@ -62,7 +63,7 @@ docker compose config --services
 
 Nếu repository chưa có `compose.yaml` hoặc lệnh kiểm tra báo lỗi, **không tiếp tục với lệnh khởi chạy**; kiểm tra lại bản bàn giao và cấu hình cần thiết.
 
-**Bước 2.** Build và khởi động các service được định nghĩa trong Compose. **Hạn chế hiện tại:** backend bật `dev`, đặt `SMTP_HOST=mailpit`, nhưng `application-dev.properties` cố định `spring.mail.host=localhost`. Cần override `SPRING_MAIL_HOST=mailpit` trong môi trường backend để dùng Mailpit qua network; chỉ thêm biến này vào `.env` chưa đủ vì Compose chưa chuyển nó vào container. Cấu hình hiện tại chưa sửa và luồng OTP qua Compose chưa được xác minh hoạt động:
+**Bước 2.** Build và khởi động các service trong Compose. Profile `dev` đọc `${SMTP_HOST:localhost}` và `compose.yaml` truyền `SMTP_HOST=mailpit`, `REDIS_HOST=redis`:
 
 ```powershell
 docker compose up -d --build
@@ -78,7 +79,7 @@ docker compose logs -f
 
 Thoát chế độ xem log bằng `Ctrl+C` (không dừng container).
 
-**Bước 4.** Mở Swagger tại `http://localhost:8086/swagger-ui/index.html`, Mailpit UI tại `http://localhost:8026`; đối chiếu **cổng host trong `docker compose ps`** nếu môi trường đã đổi cổng. Việc backend trả HTTP không xác nhận luồng OTP hoạt động khi còn hạn chế SMTP nêu trên.
+**Bước 4.** Sau khi các container đạt trạng thái `healthy`, kiểm tra Health check tại `http://localhost:8086/actuator/health`, Swagger UI tại `http://localhost:8086/swagger-ui/index.html` và Mailpit UI tại `http://localhost:8026`; đối chiếu **cổng host trong `docker compose ps`** nếu đã đổi cổng.
 
 **Dừng hệ thống** (không xóa database volume):
 
@@ -154,6 +155,8 @@ Với backend local cổng 8085 hoặc Compose publish 8086, khi tài liệu API
 
 | Thành phần | URL |
 |---|---|
+| Health check | http://localhost:8085/actuator/health (local); http://localhost:8086/actuator/health (Compose) |
+| Prometheus metrics | http://localhost:8085/actuator/prometheus (local); http://localhost:8086/actuator/prometheus (Compose, yêu cầu JWT `ADMIN`/`SUPER_ADMIN`) |
 | Swagger UI | http://localhost:8085/swagger-ui/index.html (local); http://localhost:8086/swagger-ui/index.html (Compose) |
 | OpenAPI JSON | http://localhost:8085/v3/api-docs (local); http://localhost:8086/v3/api-docs (Compose) |
 | Base API | http://localhost:8085/api (local); http://localhost:8086/api (Compose) |
@@ -182,25 +185,34 @@ Chi tiết request/response, quyền và 32 endpoint: [`04-api-design.md`](04-ap
 ## 6.7. Kiểm thử và benchmark
 
 ```powershell
-# Chạy các bài kiểm thử Maven; cần môi trường test và database test độc lập
+# Khi Docker Desktop đang chạy, Testcontainers tự khởi tạo PostgreSQL 16 và Redis 7
 .\mvnw.cmd test
 
 # Build JAR để đóng gói/bàn giao
 .\mvnw.cmd -DskipTests clean package
 ```
 
-**Không trỏ integration test vào database development có dữ liệu cần giữ.** Kiểm tra `application-test.properties`, `TEST_DB_URL` và các biến liên quan trước khi chạy test. Lệnh `test` mặc định chưa bao gồm các class `*SmokeIT`; có thể chạy riêng bằng `.\mvnw.cmd "-Dtest=AuthLiveHttpSmokeIT,SuperAdminLiveHttpSmokeIT,SmtpMailpitSmokeIT" test` khi database test và Mailpit sẵn sàng. Kết quả build/test mới nhất chưa được xác minh trong lần đối chiếu tài liệu.
+Mặc định không cần dựng sẵn database test thủ công khi Docker đang mở; nếu muốn trỏ sang PostgreSQL bên ngoài thì đặt `TEST_DB_URL` (**không trỏ integration test vào database development có dữ liệu cần giữ**). Báo cáo Surefire của bộ test mặc định ghi nhận 399/399 test đạt (unit test, integration test và `ArchitectureTest`). Ba lớp `*SmokeIT` chạy riêng bằng `.\mvnw.cmd "-Dtest=AuthLiveHttpSmokeIT,SuperAdminLiveHttpSmokeIT,SmtpMailpitSmokeIT" test` khi database test và Mailpit sẵn sàng.
 
-Baseline hiệu năng GET Trip / POST Booking Pha 1 trên Kaggle CPU, script Locust, dữ liệu giả lập và kết quả nằm ở [`../load-tests/`](../load-tests/). Bài benchmark Kaggle chạy Java + PostgreSQL + Locust trong notebook, **không yêu cầu Docker bên trong Kaggle**.
+Để kiểm thử 2 backend dùng chung hạn mức đăng nhập trên Redis ở máy local qua Nginx (`127.0.0.1:8087`):
+
+```powershell
+python scripts/test-distributed-rate-limit.py --init-env
+docker compose --env-file .env.ratelimit -f compose.ratelimit.yaml up -d --build --wait
+python scripts/test-distributed-rate-limit.py
+docker compose --env-file .env.ratelimit -f compose.ratelimit.yaml down -v
+```
+
+Dữ liệu benchmark Kaggle CPU Pha 1 và Pha 2 (10.000 chuyến, Before vs After + Ablation 4 bước), script Locust và notebook nằm ở [`../load-tests/`](../load-tests/). Bài benchmark Kaggle chạy Java + PostgreSQL + Redis + Locust trong notebook, **không yêu cầu Docker bên trong Kaggle**.
 
 ## 6.8. Xử lý lỗi thường gặp
 
 | Hiện tượng | Kiểm tra / xử lý |
 |---|---|
 | `Connection refused` PostgreSQL | `docker compose ps` hoặc `docker ps`; kiểm tra đúng **cổng host**, database, user, password và network |
-| Flyway checksum mismatch / missing table | Đối chiếu migration **V1–V16** với lịch sử DB; **không tự ý sửa migration cũ, tắt validation hoặc chạy `flyway repair`** để che lỗi |
+| Flyway checksum mismatch / missing table | Đối chiếu migration **V1-V18** với lịch sử DB; **không tự ý sửa migration cũ, tắt validation hoặc chạy `flyway repair`** để che lỗi |
 | Backend không lên vì JWT/OTP secret | Kiểm tra hai secret Base64 khác nhau, tối thiểu 32 byte sau giải mã |
-| Không nhận OTP | Kiểm tra SMTP và Mailpit; profile `dev` cố định host `localhost`, cần `SPRING_MAIL_HOST` để override. Compose chưa chuyển biến này; backend local cần SMTP publish ra host |
+| Không nhận OTP | Kiểm tra `SMTP_HOST`, `SMTP_PORT` và Mailpit; trong `compose.yaml` backend dùng `SMTP_HOST=mailpit:1025`, còn backend chạy trên host cần SMTP truy cập được từ host vì Compose không publish cổng `1025` |
 | Swagger trả 404 | Kiểm tra profile `dev`, `API_DOCS_ENABLED` và cổng publish backend |
 | HTTP `401` / `403` | Kiểm tra JWT, trạng thái xác minh email, role và ownership; đây có thể là phản hồi phân quyền đúng |
 | HTTP `429` khi thử auth | Rate limit đăng ký/đăng nhập/OTP; chờ hết cửa sổ giới hạn thay vì gọi liên tục |
