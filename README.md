@@ -53,7 +53,7 @@ Báo cáo đo tải: [docs/phase-2-report.md](docs/phase-2-report.md). Phân tí
 
 ![Luồng hoạt động trên kiến trúc 4 tầng Bus Booking System](docs/assets/luong-kien-truc.gif)
 
-Bản trình chiếu: [docs/interactive-flows.html](docs/interactive-flows.html).
+Bản trình chiếu: [Sơ đồ luồng tương tác](https://phatcaoduc2910.github.io/Bus-booking-system/interactive-flows.html).
 
 Cấu trúc mã nguồn trong `src/main/java/com/example/busbooking/`:
 
