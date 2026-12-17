@@ -29,7 +29,7 @@ Pha 2 giữ nguyên nghiệp vụ của Pha 1, tập trung cải tiến hiệu n
 - Phân trang `GET /api/trips` và `GET /api/users/me/bookings` (mặc định 20 dòng, tối đa 100), giữ nguyên body dạng mảng JSON và trả `X-Page`, `X-Size`, `X-Has-Next` theo chiến lược `size + 1` tránh `COUNT(*)`.
 - Bổ sung 6 index trong `V17__add_performance_indexes.sql` cho truy vấn tìm chuyến và lịch sử đặt vé.
 - Thêm lớp Redis cache đọc (TTL `10m`, cờ bật/tắt `APP_CACHE_ENABLED`) cho danh sách địa điểm và phần tĩnh của trang tìm chuyến; số ghế trống và trạng thái chuyến luôn đọc trực tiếp từ PostgreSQL theo khóa chính để tránh lệch ghế.
-- Bỏ khóa `FOR UPDATE` dài trong `BookingService.create`, chuyển sang `UPDATE` trừ ghế có điều kiện (`available_seats >= :qty`) và tinh chỉnh HikariCP tối đa 16 kết nối.
+- Bỏ khóa `FOR UPDATE` dài trong `BookingService.create`, chuyển sang `UPDATE` trừ ghế có điều kiện (`available_seats >= :qty`)
 - Bổ sung `Idempotency-Key` (`V18__add_booking_idempotency.sql`) dùng hai giao dịch kèm `attempt_token` và `stale_at` (60 giây) chống tạo vé trùng khi retry và chống kẹt khóa khi JVM gặp sự cố.
 - Chuyển giới hạn tần suất (Throttling `429` + `Retry-After`) và cache xác thực người dùng JWT (TTL `5m`) sang Redis dùng chung để hỗ trợ chạy nhiều backend sau Nginx.
 - Tích hợp Spring Boot Actuator (`/actuator/health`, `/actuator/prometheus`), Testcontainers (PostgreSQL 16 + Redis 7) và CI/CD GitHub Actions (test, build JAR, Trivy scan, đẩy image lên GHCR, Dependabot).
@@ -74,7 +74,6 @@ Mọi thao tác lưu `Location`, `Trip`, `Route`, `Vehicle`, `Operator` tăng `b
 
 ![Luồng đặt vé an toàn với UPDATE trừ ghế có điều kiện và Idempotency-Key V18](docs/assets/luong-dat-ve-idempotency.gif)
 
-Khi gặp lỗi nghiệp vụ (như hết ghế `409 INSUFFICIENT_SEATS`) hoặc lỗi DB, hệ thống xóa dòng `IN_PROGRESS` của đúng `attempt_token` để client có thể thử lại. Nếu tiến trình cũ bị kẹt quá 60 giây (`stale_at`), lượt gửi lại chiếm khóa bằng `attempt_token` mới; lượt cũ nếu tiếp tục chạy sẽ bị rollback ở bước ghi `COMPLETED` nên không sinh hai vé.
 
 ## Bảo mật
 
@@ -182,7 +181,7 @@ docker compose --env-file .env.ratelimit -f compose.ratelimit.yaml down -v
 | Kiến trúc 4 tầng thuần Java trong `business/`/`domain/` và kiểm thử ArchUnit (`ArchitectureTest`) | Đã hoàn thành |
 | Phân trang `X-Page`/`X-Size`/`X-Has-Next` và 6 index `V17` | Đã hoàn thành |
 | Redis cache đọc (tách phần tĩnh, đọc trực tiếp ghế còn trống theo PK, fallback DB, cờ `APP_CACHE_ENABLED`) | Đã hoàn thành |
-| `UPDATE` trừ ghế có điều kiện, HikariCP 16 kết nối và `Idempotency-Key` (`V18`, `attempt_token`, dọn khóa 24h) | Đã hoàn thành |
+| `UPDATE` trừ ghế có điều kiện, và `Idempotency-Key` (`V18`, `attempt_token`, dọn khóa 24h) | Đã hoàn thành |
 | Throttling phân tán trên Redis (`429` + `Retry-After`) và JWT user cache 5 phút | Đã hoàn thành; xác minh trên 2 backend + Nginx local |
 | Giám sát Actuator (`/actuator/health`, `/actuator/prometheus`) và Docker healthcheck | Đã hoàn thành |
 | Bộ kiểm thử tự động (`.\mvnw.cmd test` với Testcontainers PG16 + Redis 7) | Đạt `399/399` test (3 lớp `*SmokeIT` chạy riêng) |
